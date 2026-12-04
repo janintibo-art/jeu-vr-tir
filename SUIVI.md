@@ -168,6 +168,35 @@ OpenXR, puis F5.
   réutilisées, grognements espacés de 0,6 s mini, une seule réverbération,
   musique .ogg lue en flux avec montée douce.
 
+### 2026-12-04 — Réalisme, étape 1 (v6)
+- Choix de Tibo : commencer par de vrais zombies animés.
+- Zombie : modèle « Zombie » de Quaternius (CC0, poly.pizza), 3 550 triangles,
+  animations marche, attaque, touché, mort. Animation calculée à chaque image
+  de près, 1 sur 3 au-delà de 10 m, plus du tout au-delà de 40 m. Le corps
+  reste 4 s au sol après la mort. Le coup porte au milieu de l'animation.
+- Murs, sol, plafond : textures ambientCG CC0 (Plaster007, Tiles141,
+  Concrete034) avec relief et rugosité ; faces en rectangles pour des UV
+  propres ; collisions séparées. Fichiers .import écrits pour forcer
+  mipmaps + compression (et normal map sur normal.jpg).
+- Perf : le budget de construction se règle maintenant sur les images en
+  retard (la mesure CPU incluait l'attente de la V-Sync).
+- Limite : le zombie Quaternius est en style « blocs », pas réaliste.
+
+### 2026-12-04 — Le zombie de Tibo (v7)
+- Zombie créé par Tibo avec Meshy (image → modèle 3D, squelette Mixamo, ~4 200 triangles,
+  textures 2048 couleur/normal/rugosité/métal).
+- 7 mouvements : marche lente (Slow Orc Walk), course (Running, ~15 % des zombies courent),
+  attaque (Charged Upward Slash), touché (Face Punch Reaction), repos (Idle 02),
+  2 morts (Knock Down, Shot and Fall Forward). Le bassin est bloqué sur place : c'est le code
+  qui déplace le zombie.
+- **Cuisson** : chaque FBX Meshy pèse 10 Mo et contient 4 textures 2048 (≈ 70 Mo et
+  28 textures en double pour 7 fichiers). `outils/cuire_zombie.gd` (lancé par
+  `6_cuire_zombie.bat` sur le PC) garde seulement maillage + squelette + mouvements dans
+  `zombie.scn` (450 Ko). Les FBX restent sur le PC (.gitignore), le casque ne charge
+  qu'un petit fichier → pas d'à-coup ni de mémoire gâchée.
+- Éclair du canon : texture ronde à rayons, mélange additif (avant : carré jaune).
+- Test PC : aucune erreur, 60 fps, 60–74 draw calls, GPU 1,3–1,7 ms.
+
 ## Plan des prochaines étapes
 
 But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques

@@ -9,6 +9,8 @@ class_name Kit
 static var _inited := false
 
 static var mat_wall: StandardMaterial3D
+static var mat_ceiling: StandardMaterial3D
+static var mat_pillar: StandardMaterial3D
 static var mat_floor: StandardMaterial3D
 static var mat_blood: StandardMaterial3D
 static var mat_lamp: StandardMaterial3D
@@ -35,17 +37,16 @@ static func init() -> void:
 
 	var grime := _noise_tex(0.08)
 
-	mat_wall = StandardMaterial3D.new()
-	mat_wall.albedo_color = Color(0.30, 0.31, 0.27)
-	mat_wall.albedo_texture = grime
-	mat_wall.roughness = 0.95
-	mat_wall.uv1_scale = Vector3(4, 2, 1)
-
-	mat_floor = StandardMaterial3D.new()
-	mat_floor.albedo_color = Color(0.18, 0.17, 0.16)
-	mat_floor.albedo_texture = grime
-	mat_floor.roughness = 0.85
-	mat_floor.uv1_scale = Vector3(3, 6, 1)
+	# Murs, sol, plafond : vraies textures (ambientCG, CC0) si elles sont là,
+	# sinon la texture de crasse fabriquée en code.
+	# Échelle des UV = nombre de répétitions sur la face (une tuile ≈ 2,5 m).
+	mat_wall = _pbr("mur", Color(0.85, 0.88, 0.8), grime, Vector3(4.8, 1.4, 1), 1.0)
+	mat_ceiling = _pbr("plafond", Color(0.6, 0.6, 0.6), grime, Vector3(2.4, 4.8, 1), 1.0)
+	mat_floor = _pbr("sol", Color(0.75, 0.72, 0.7), grime, Vector3(2.4, 4.8, 1), 0.75)
+	# Piliers : boîtes, donc projection "triplanaire" pour que la texture tombe juste.
+	mat_pillar = mat_wall.duplicate() as StandardMaterial3D
+	mat_pillar.uv1_scale = Vector3(0.4, 0.4, 0.4)
+	mat_pillar.uv1_triplanar = true
 
 	# Flaque : une tache ronde aux bords irréguliers, dessinée en code.
 	# "Alpha scissor" = bords nets sans vrai mélange transparent (moins cher sur Quest).
@@ -95,6 +96,12 @@ static func init() -> void:
 	mat_flash.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat_flash.albedo_color = Color(1.0, 0.75, 0.3)
 	mat_flash.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	# Éclair rond aux rayons irréguliers (avant : un carré jaune).
+	# Mélange "additif" : il ne fait qu'ajouter de la lumière, sans tri coûteux.
+	mat_flash.albedo_texture = _flash_tex(64)
+	mat_flash.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_flash.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat_flash.no_depth_test = false
 
 	mat_debris = StandardMaterial3D.new()
 	mat_debris.albedo_color = Color(0.14, 0.13, 0.12)
@@ -111,7 +118,7 @@ static func init() -> void:
 
 	mesh_pillar = BoxMesh.new()
 	mesh_pillar.size = Vector3(0.5, 3.5, 0.5)
-	mesh_pillar.material = mat_wall
+	mesh_pillar.material = mat_pillar
 
 	mesh_lamp = BoxMesh.new()
 	mesh_lamp.size = Vector3(0.8, 0.06, 0.25)
@@ -150,6 +157,44 @@ static func _splat_tex(size: int, seed_value: int) -> ImageTexture:
 			img.set_pixel(x, y, Color(shade, shade, shade, 1.0 if inside else 0.0))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+
+## Éclair du canon : cœur blanc, halo orangé et quelques rayons.
+static func _flash_tex(size: int) -> ImageTexture:
+	var img := Image.create(size, size, true, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var p := Vector2(x, y) / float(size) * 2.0 - Vector2.ONE
+			var d := p.length()
+			var rays := 0.5 + 0.5 * absf(sin(p.angle() * 3.0))
+			var a := clampf(1.0 - d / (0.35 + 0.6 * rays * rays), 0.0, 1.0)
+			a = a * a
+			var core := clampf(1.0 - d * 3.0, 0.0, 1.0)
+			img.set_pixel(x, y, Color(a + core, a * 0.8 + core, a * 0.5 + core, a))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+## Matériau "PBR" : couleur + relief (normal map) + rugosité.
+static func _pbr(dir: String, tint: Color, fallback: Texture2D, uv: Vector3, rough: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.uv1_scale = uv
+	m.roughness = rough
+	var base := "res://assets/textures/%s/" % dir
+	if ResourceLoader.exists(base + "couleur.jpg"):
+		m.albedo_color = tint
+		m.albedo_texture = load(base + "couleur.jpg")
+		if ResourceLoader.exists(base + "normal.jpg"):
+			m.normal_enabled = true
+			m.normal_texture = load(base + "normal.jpg")
+		if ResourceLoader.exists(base + "rugosite.jpg"):
+			m.roughness_texture = load(base + "rugosite.jpg")
+			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	else:
+		m.albedo_color = Color(0.3, 0.3, 0.27)
+		m.albedo_texture = fallback
+		m.roughness = 0.9
+	return m
 
 
 static func _noise_tex(freq: float) -> NoiseTexture2D:

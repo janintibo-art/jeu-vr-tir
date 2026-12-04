@@ -1,33 +1,58 @@
 class_name Zombie
 extends CharacterBody3D
-## Ennemi de base : un mort-vivant lent qui avance vers le joueur.
+## Ennemi de base : un mort-vivant animé.
+##
+## Deux modèles possibles :
+## - le zombie de Tibo (Meshy, squelette Mixamo) : zombie.scn, "cuit" à partir
+##   des FBX de Meshy par outils/cuire_zombie.gd (maillage + mouvements seulement) ;
+## - sinon le zombie Quaternius (CC0) en secours.
 ##
 ## Optimisations :
-## - Tout le corps est fusionné en UNE seule forme 3D à 3 matériaux
-##   (3 appels de dessin au lieu de 10 par zombie).
+## - Modèle léger (3 550 triangles, une seule texture-palette minuscule).
+## - Animation à la carte : près du joueur, elle est calculée à chaque image ;
+##   au loin, une image sur 3 seulement, et plus du tout quand le zombie est
+##   hors de vue (au-delà de la distance d'affichage).
 ## - La "réflexion" (où aller) n'est faite que quelques fois par seconde,
-##   à tour de rôle entre zombies (voir main.gd). Le déplacement, lui, est
-##   fait à chaque image avec la dernière direction connue.
+##   à tour de rôle entre zombies (voir main.gd).
 ## - Les zombies viennent de la réserve (Pool) : jamais créés en plein combat.
 
+const MODEL_SECOURS := "res://assets/modeles/zombie/zombie.glb"
+const TIBO_DIR := "res://assets/modeles/zombie_tibo/"
+const TIBO_SCENE := TIBO_DIR + "zombie.scn"
+const RUN_SPEED := 3.0         # au-dessus : il court au lieu de marcher
+# fichier d'animation -> nom utilisé dans le code
+const TIBO_ANIMS := {"marche": "Walk", "attaque": "Attack", "touche": "HitRecieve", "repos": "Idle", "mort2": "Death2", "course": "Run"}
 const MAX_HP := 3
-const HEAD_HEIGHT := 1.55
-const ATTACK_RANGE := 1.1
+const HEIGHT := 1.8            # taille voulue du zombie, en mètres
+const HEAD_HEIGHT := 1.45      # au-dessus de cette hauteur : tir dans la tête
+const ATTACK_RANGE := 1.2
 const GRAVITY := 9.8
+const VIEW_DIST := 40.0
+const NEAR_ANIM := 10.0        # en dessous : animation à chaque image
+const CORPSE_TIME := 4.0       # le corps reste au sol avant de disparaître
 
 static var active: Array[Zombie] = []
-static var _body_mesh: ArrayMesh
+static var _scale := 0.0
+static var _skin: StandardMaterial3D
+static var _scene: PackedScene
+static var _tibo := false
+static var _lib: AnimationLibrary     # animations du zombie de Tibo, partagées
 
 var hp := MAX_HP
 var speed := 1.4
 var _dir := Vector3.ZERO
 var _dist := 99.0
 var _target: Node3D
-var _phase := 0.0
-var _flinch := 0.0
 var _attack_cd := 0.0
-var _visual: MeshInstance3D
 var _growl_t := 0.0
+var _model: Node3D
+var _anim: AnimationPlayer
+var _names := {}           # "Walk" -> nom complet dans le fichier
+var _anim_skip := 0
+var _anim_acc := 0.0
+var _busy_t := 0.0         # temps restant d'une animation "attaque" ou "touché"
+var _dead_t := -1.0        # >= 0 : il est mort, compte à rebours du corps
+var _shape: CollisionShape3D
 
 
 static func create() -> Zombie:
@@ -37,29 +62,176 @@ static func create() -> Zombie:
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.3
 	shape.height = 1.8
-	var cs := CollisionShape3D.new()
-	cs.shape = shape
-	cs.position = Vector3(0, 0.9, 0)
-	z.add_child(cs)
-	z._visual = MeshInstance3D.new()
-	z._visual.mesh = _get_body_mesh()
-	z._visual.visibility_range_end = 40.0
-	z.add_child(z._visual)
+	z._shape = CollisionShape3D.new()
+	z._shape.shape = shape
+	z._shape.position = Vector3(0, 0.9, 0)
+	z.add_child(z._shape)
+
+	if _scene == null:
+		_choose_model()
+	z._model = _scene.instantiate() as Node3D
+	if _scale == 0.0:
+		_scale = _measure_scale(z._model)
+	z._model.scale = Vector3.ONE * _scale
+	# Le modèle regarde vers +Z ; nos zombies avancent vers -Z.
+	z._model.rotation.y = PI
+	z.add_child(z._model)
+	for mi: MeshInstance3D in z._model.find_children("*", "MeshInstance3D", true, false):
+		mi.visibility_range_end = VIEW_DIST
+		if _tibo:
+			_apply_tibo_skin(mi)
+		else:
+			_apply_skin(mi)
+
+	var players := z._model.find_children("*", "AnimationPlayer", true, false)
+	if not players.is_empty() and _tibo:
+		z._anim = players[0] as AnimationPlayer
+		if not z._anim.has_animation_library(&"z"):
+			# Pas encore cuit : on lit les FBX directement (plus lent, pour tester).
+			if _lib == null:
+				_lib = _build_tibo_library(z._anim)
+			z._anim.add_animation_library(&"z", _lib)
+		for key: String in z._anim.get_animation_library(&"z").get_animation_list():
+			z._names[key] = "z/" + key
+		z._anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	elif not players.is_empty():
+		z._anim = players[0] as AnimationPlayer
+		# Les noms dans le fichier sont du genre "EnemyArmature|...|Walk".
+		for full: String in z._anim.get_animation_list():
+			var short := full.get_slice("|", full.get_slice_count("|") - 1)
+			z._names[short] = full
+			if short in ["Walk", "Idle", "Run"]:
+				z._anim.get_animation(full).loop_mode = Animation.LOOP_LINEAR
+		# C'est nous qui faisons avancer l'animation (voir _animate).
+		z._anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	return z
+
+
+## Zombie de Tibo si ses animations sont là (ou si on le force avec
+## --zombie-tibo pour le regarder), sinon le zombie de secours.
+static func _choose_model() -> void:
+	var force := OS.get_cmdline_user_args().has("--zombie-tibo")
+	var ok := ResourceLoader.exists(TIBO_DIR + "modele.fbx")
+	if ResourceLoader.exists(TIBO_SCENE):
+		_scene = load(TIBO_SCENE) as PackedScene
+		_tibo = _scene != null
+	elif ok and (force or ResourceLoader.exists(TIBO_DIR + "anims/marche.fbx")):
+		_scene = load(TIBO_DIR + "modele.fbx") as PackedScene
+		_tibo = _scene != null
+	if not _tibo:
+		_scene = load(MODEL_SECOURS) as PackedScene
+	print("[Zombie] Modèle : ", _scene.resource_path if _scene else "aucun")
+
+
+## Rassemble toutes les animations dans une bibliothèque partagée.
+## Elles ont toutes le même squelette Mixamo, donc elles s'appliquent telles quelles.
+static func _build_tibo_library(own: AnimationPlayer) -> AnimationLibrary:
+	var lib := AnimationLibrary.new()
+	var death := _first_anim(own)
+	if death:
+		death.loop_mode = Animation.LOOP_NONE
+		lib.add_animation(&"Death", death)
+	for file: String in TIBO_ANIMS:
+		var key: String = TIBO_ANIMS[file]
+		var path := TIBO_DIR + "anims/" + file + ".fbx"
+		if not ResourceLoader.exists(path):
+			continue
+		var inst := (load(path) as PackedScene).instantiate()
+		var aps := inst.find_children("*", "AnimationPlayer", true, false)
+		if not aps.is_empty():
+			var a := _first_anim(aps[0] as AnimationPlayer)
+			if a:
+				if key in ["Walk", "Idle", "Run"]:
+					a.loop_mode = Animation.LOOP_LINEAR
+				if key != "Death2":
+					_lock_root(a)
+				lib.add_animation(key, a)
+		inst.free()
+	print("[Zombie] Animations : ", lib.get_animation_list())
+	return lib
+
+
+static func _first_anim(ap: AnimationPlayer) -> Animation:
+	for n: String in ap.get_animation_list():
+		if not n.ends_with("RESET"):
+			return (ap.get_animation(n).duplicate(true)) as Animation
+	return null
+
+
+## Empêche le bassin d'avancer tout seul : c'est le code qui déplace le zombie.
+static func _lock_root(a: Animation) -> void:
+	for t in a.get_track_count():
+		if a.track_get_type(t) != Animation.TYPE_POSITION_3D:
+			continue
+		if not String(a.track_get_path(t)).ends_with("Hips"):
+			continue
+		if a.track_get_key_count(t) == 0:
+			continue
+		var p0: Vector3 = a.track_get_key_value(t, 0)
+		for k in a.track_get_key_count(t):
+			var p: Vector3 = a.track_get_key_value(t, k)
+			a.track_set_key_value(t, k, Vector3(p0.x, p.y, p0.z))
+
+
+static func _apply_tibo_skin(mi: MeshInstance3D) -> void:
+	if _skin == null:
+		_skin = StandardMaterial3D.new()
+		_skin.albedo_texture = load(TIBO_DIR + "couleur.jpg")
+		_skin.normal_enabled = true
+		_skin.normal_texture = load(TIBO_DIR + "normal.jpg")
+		_skin.roughness_texture = load(TIBO_DIR + "rugosite.jpg")
+		_skin.roughness = 1.0
+		_skin.metallic_texture = load(TIBO_DIR + "metal.jpg")
+		_skin.metallic = 1.0
+	mi.material_override = _skin
+
+
+## Met le modèle à la bonne taille, quelle que soit celle du fichier.
+static func _measure_scale(model: Node3D) -> float:
+	var top := 0.0
+	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		var xf := Transform3D.IDENTITY
+		var n: Node = mi
+		while n != null and n != model:
+			if n is Node3D:
+				xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		var box := xf * mi.get_aabb()
+		top = maxf(top, box.end.y)
+	return HEIGHT / top if top > 0.01 else 1.0
+
+
+## Peau plus sale et plus sombre que l'original (un peu trop "dessin animé").
+static func _apply_skin(mi: MeshInstance3D) -> void:
+	if mi.mesh == null or mi.mesh.get_surface_count() == 0:
+		return
+	if _skin == null:
+		var src := mi.mesh.surface_get_material(0) as StandardMaterial3D
+		_skin = (src.duplicate() if src else StandardMaterial3D.new()) as StandardMaterial3D
+		_skin.albedo_color = Color(0.62, 0.58, 0.55)
+		_skin.roughness = 0.65
+		_skin.metallic = 0.0
+	mi.material_override = _skin
 
 
 func on_take() -> void:
 	hp = MAX_HP
 	velocity = Vector3.ZERO
-	_flinch = 0.0
 	_attack_cd = 1.0
 	_dist = 99.0
 	_dir = Vector3.ZERO
+	_busy_t = 0.0
+	_dead_t = -1.0
+	_shape.set_deferred("disabled", false)
 	_growl_t = randf_range(1.0, 6.0)
 	speed = randf_range(0.9, 2.1)
-	_phase = randf() * TAU
-	_visual.rotation = Vector3.ZERO
+	if _names.has("Run") and randf() < 0.15:
+		speed = randf_range(3.2, 3.8)   # quelques coureurs, plus effrayants
 	_target = get_tree().get_first_node_in_group("player") as Node3D
+	_move_anim()
+	if _anim:
+		# Chaque zombie commence à un moment différent de sa marche.
+		_anim.seek(randf() * 1.0, true)
 	active.append(self)
 
 
@@ -69,7 +241,7 @@ func on_release() -> void:
 
 ## Appelé à tour de rôle, quelques fois par seconde.
 func think() -> void:
-	if _target == null:
+	if _target == null or _dead_t >= 0.0:
 		return
 	var to := _target.global_position - global_position
 	to.y = 0.0
@@ -78,108 +250,115 @@ func think() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	_phase += delta * speed * 3.0
-	_flinch = maxf(0.0, _flinch - delta * 2.5)
+	_animate(delta)
+	if _dead_t >= 0.0:
+		_dead_t -= delta
+		if _dead_t < 0.0:
+			Pool.release(self)
+		return
+
 	_attack_cd -= delta
+	_busy_t -= delta
 	_growl_t -= delta
 	if _growl_t <= 0.0:
 		_growl_t = randf_range(3.0, 8.0)
 		if _dist < 18.0:
 			Sons.play(&"grogne", global_position + Vector3(0, 1.6, 0), -2.0, 0.15)
 
-	var move := _dir * speed * (1.0 - _flinch)
+	var move := _dir * speed
+	if _busy_t > 0.0:
+		move *= 0.15   # il ralentit pendant qu'il frappe ou encaisse
 	if _dist < ATTACK_RANGE:
 		move = Vector3.ZERO
 		if _attack_cd <= 0.0 and _target and _target.has_method("hurt"):
-			_target.call("hurt", 10)
-			Sons.play(&"grogne", global_position + Vector3(0, 1.6, 0), 2.0, 0.1)
-			_attack_cd = 1.3
+			_attack_cd = 1.6
+			_busy_t = _play("Attack", 1.0)
+			# Le coup arrive au milieu de l'animation.
+			get_tree().create_timer(maxf(0.2, _busy_t * 0.45), false).timeout.connect(_land_blow)
+	elif _busy_t <= 0.0 and _current() != _gait():
+		_move_anim()
 	velocity.x = move.x
 	velocity.z = move.z
-	if is_on_floor():
-		velocity.y = -0.1
-	else:
-		velocity.y -= GRAVITY * delta
+	velocity.y = -0.1 if is_on_floor() else velocity.y - GRAVITY * delta
 	move_and_slide()
 
 	if _dir != Vector3.ZERO:
 		rotation.y = lerp_angle(rotation.y, atan2(-_dir.x, -_dir.z), 4.0 * delta)
-	# Démarche titubante + recul quand il est touché.
-	_visual.rotation.z = sin(_phase) * 0.12
-	_visual.rotation.x = -0.6 * _flinch + 0.08 * sin(_phase * 0.5)
+
+
+func _gait() -> String:
+	return "Run" if speed > RUN_SPEED and _names.has("Run") else "Walk"
+
+
+func _move_anim() -> void:
+	var g := _gait()
+	_play(g, speed / (3.5 if g == "Run" else 1.4))
+
+
+func _land_blow() -> void:
+	if _dead_t >= 0.0 or not get_meta("pool_active", false):
+		return
+	if _dist < ATTACK_RANGE + 0.3 and _target and _target.has_method("hurt"):
+		_target.call("hurt", 10)
+		Sons.play(&"grogne", global_position + Vector3(0, 1.6, 0), 2.0, 0.1)
+
+
+## Fait avancer l'animation, plus ou moins souvent selon la distance.
+func _animate(delta: float) -> void:
+	if _anim == null:
+		return
+	_anim_acc += delta
+	if _dist > VIEW_DIST:
+		return                          # invisible : pas d'animation du tout
+	if _dist > NEAR_ANIM:
+		_anim_skip = (_anim_skip + 1) % 3
+		if _anim_skip != 0:
+			return                      # loin : une image sur 3
+	_anim.advance(_anim_acc)
+	_anim_acc = 0.0
+
+
+## Joue une animation par son nom court. Renvoie sa durée (en secondes).
+func _play(short: String, speed_scale: float) -> float:
+	if _anim == null or not _names.has(short):
+		return 0.5
+	var full: String = _names[short]
+	_anim.speed_scale = speed_scale
+	_anim.play(full, 0.2)
+	return _anim.get_animation(full).length / maxf(speed_scale, 0.01)
+
+
+func _current() -> String:
+	if _anim == null:
+		return ""
+	var c := String(_anim.current_animation)
+	c = c.get_slice("/", c.get_slice_count("/") - 1)
+	return c.get_slice("|", c.get_slice_count("|") - 1)
 
 
 ## Appelé par l'arme quand une balle touche.
 func hit(pos: Vector3, dir: Vector3) -> void:
+	if _dead_t >= 0.0:
+		return
 	var headshot := pos.y - global_position.y > HEAD_HEIGHT
 	hp -= MAX_HP if headshot else 1
-	_flinch = 1.0
 	Gore.blood(pos, dir, headshot)
 	Sons.play(&"chair", pos, 0.0, 0.12)
 	if hp <= 0:
 		_die(pos, dir)
+	elif _current() != "Attack":
+		_busy_t = _play("HitRecieve", 1.3)
 
 
 func _die(pos: Vector3, dir: Vector3) -> void:
 	Gore.blood(pos, dir, true)
 	Gore.stain(global_position)
 	Sons.play(&"mort", global_position + Vector3(0, 1.4, 0), 2.0, 0.1)
-	Pool.release(self)
-
-
-# --- Fabrication du corps (une seule fois pour tous les zombies) ---
-
-static func _get_body_mesh() -> ArrayMesh:
-	if _body_mesh:
-		return _body_mesh
-	var torso := CapsuleMesh.new()
-	torso.radius = 0.24
-	torso.height = 1.0
-	var head := SphereMesh.new()
-	head.radius = 0.15
-	head.height = 0.32
-	var limb := BoxMesh.new()
-	limb.size = Vector3(0.09, 0.09, 0.62)
-	var leg := BoxMesh.new()
-	leg.size = Vector3(0.13, 0.85, 0.13)
-	var wound := BoxMesh.new()
-	wound.size = Vector3(0.16, 0.22, 0.06)
-	var eye := SphereMesh.new()
-	eye.radius = 0.025
-	eye.height = 0.05
-	eye.radial_segments = 8
-	eye.rings = 4
-
-	var tilt := Basis(Vector3.RIGHT, 0.25)
-	var skin := [
-		[torso, Transform3D(tilt, Vector3(0, 1.1, 0))],
-		[head, Transform3D(Basis(Vector3.FORWARD, 0.3), Vector3(0.03, 1.7, -0.1))],
-		[limb, Transform3D(Basis(Vector3.RIGHT, 0.2), Vector3(-0.3, 1.35, -0.32))],
-		[limb, Transform3D(Basis(Vector3.RIGHT, -0.1), Vector3(0.3, 1.3, -0.3))],
-		[leg, Transform3D(Basis(), Vector3(-0.13, 0.42, 0))],
-		[leg, Transform3D(Basis(), Vector3(0.13, 0.42, 0.05))],
-	]
-	var flesh := [
-		[wound, Transform3D(tilt, Vector3(0.08, 1.2, -0.24))],
-		[wound, Transform3D(Basis(), Vector3(-0.05, 1.82, -0.02))],
-	]
-	var eyes := [
-		[eye, Transform3D(Basis(), Vector3(-0.05, 1.73, -0.23))],
-		[eye, Transform3D(Basis(), Vector3(0.08, 1.72, -0.22))],
-	]
-	_body_mesh = ArrayMesh.new()
-	_merge_into(_body_mesh, skin, Kit.mat_skin)
-	_merge_into(_body_mesh, flesh, Kit.mat_flesh)
-	_merge_into(_body_mesh, eyes, Kit.mat_eye)
-	return _body_mesh
-
-
-static func _merge_into(target: ArrayMesh, parts: Array, mat: Material) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for part: Array in parts:
-		var m: Mesh = part[0]
-		var xf: Transform3D = part[1]
-		st.append_from(m, 0, xf)
-	st.commit(target)
-	target.surface_set_material(target.get_surface_count() - 1, mat)
+	active.erase(self)
+	_dist = 0.0    # garder l'animation de chute bien fluide
+	_dir = Vector3.ZERO
+	velocity = Vector3.ZERO
+	# Plus de collision : on peut marcher sur le corps, les balles le traversent.
+	_shape.set_deferred("disabled", true)
+	var death := "Death2" if _names.has("Death2") and randf() < 0.5 else "Death"
+	_dead_t = _play(death, 1.0) + CORPSE_TIME

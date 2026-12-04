@@ -8,3 +8,6 @@
 addons/godotopenxrvendors/
 build/
 *.log
+# Sources Meshy (10 Mo chacune) : elles restent sur le PC, le jeu utilise zombie.scn
+assets/modeles/zombie_tibo/modele*
+assets/modeles/zombie_tibo/anims/

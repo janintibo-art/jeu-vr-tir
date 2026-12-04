@@ -1,0 +1,11 @@
+Zombie "The Wandering Dead" : cree par Tibo avec Meshy AI (image + modele 3D),
+squelette Mixamo, animations exportees depuis Meshy.
+
+Le jeu utilise zombie.scn (450 Ko) : maillage + squelette + 7 mouvements
+(Walk = Slow Orc Walk, Run = Running, Attack = Charged Upward Slash,
+HitRecieve = Face Punch Reaction, Idle = Idle 02, Death = Knock Down,
+Death2 = Shot and Fall Forward) et les textures couleur/normal/rugosite/metal.
+
+Les FBX d'origine (modele.fbx et anims\*.fbx, 10 Mo chacun) restent sur le PC
+et ne vont pas sur GitHub. Pour refaire zombie.scn apres un nouvel export
+Meshy : 6_cuire_zombie.bat.
