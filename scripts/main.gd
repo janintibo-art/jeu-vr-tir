@@ -1,0 +1,152 @@
+extends Node3D
+## Point d'entrée du jeu.
+##
+## Options de lancement (après "--" sur la ligne de commande) :
+##   --capture   prend une capture d'écran après 8 s puis quitte
+##   --bench     test automatique de 40 s : avance, vise, tire, mesure, quitte
+## Exemple : Godot.exe --path . -- --bench
+
+const THINK_PER_TICK := 4    # nombre de zombies qui "réfléchissent" par image physique
+
+var vr := false
+var bench := false
+var capture := false
+var player: Player
+var world: ChunkStreamer
+var _think_i := 0
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	bench = args.has("--bench")
+	capture = args.has("--capture")
+	Kit.init()
+	_setup_xr()
+	_setup_environment()
+	_register_pools()
+
+	player = Player.new()
+	player.name = "Joueur"
+	add_child(player)
+	player.setup(vr, bench)
+	player.global_position = Vector3(0, 0.05, -2.0)
+
+	world = ChunkStreamer.new()
+	world.name = "Monde"
+	add_child(world)
+	world.player = player
+	world.chunk_built.connect(_on_chunk_built)
+
+	if capture:
+		get_tree().create_timer(8.0).timeout.connect(_take_capture.bind(true))
+	if bench:
+		get_tree().create_timer(40.0).timeout.connect(_end_bench)
+
+
+func _setup_xr() -> void:
+	var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
+	if xr and xr.is_initialized():
+		vr = true
+		get_viewport().use_xr = true
+		# Avec un casque, c'est OpenXR qui cadence les images, pas la V-Sync.
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		xr.session_begun.connect(_on_session_begun.bind(xr))
+		Perf.set_target_hz(90.0)
+		print("[Main] Casque VR détecté.")
+	else:
+		print("[Main] Pas de casque : mode écran (souris + clavier).")
+		if bench:
+			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		else:
+			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+		var hz := DisplayServer.screen_get_refresh_rate()
+		Perf.set_target_hz(hz if hz > 0.0 else 60.0)
+
+
+func _on_session_begun(xr: OpenXRInterface) -> void:
+	# Quest 3 : 72, 80, 90 ou 120 Hz. On vise 90 Hz.
+	var want := 90.0
+	var best := 0.0
+	for r in xr.get_available_display_refresh_rates():
+		var rate := float(r)
+		if rate <= want + 0.5 and rate > best:
+			best = rate
+	if best > 0.0:
+		xr.display_refresh_rate = best
+		want = best
+	# La physique tourne au même rythme que l'affichage : mouvements plus nets.
+	Engine.physics_ticks_per_second = int(round(want))
+	Perf.set_target_hz(want)
+
+
+func _setup_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.005, 0.004, 0.004)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.35, 0.22, 0.2)
+	env.ambient_light_energy = 0.18
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	# Brouillard sombre : ambiance + cache le fond du couloir (moins à dessiner).
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.02, 0.012, 0.01)
+	env.fog_density = 0.07
+	if not Perf.is_quest:
+		env.glow_enabled = true
+		env.glow_intensity = 0.6
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+
+func _register_pools() -> void:
+	# Tout est créé d'avance, un peu à chaque image, avant d'en avoir besoin.
+	Pool.register(&"blood_small", func() -> Node: return Gore.make_blood(24, 3.5), 12)
+	Pool.register(&"blood_big", func() -> Node: return Gore.make_blood(90, 5.5), 6)
+	Pool.register(&"dust", func() -> Node: return Gore.make_dust(), 10)
+	Pool.register(&"stain", func() -> Node: return Gore.make_stain(), Gore.MAX_STAINS)
+	Pool.register(&"zombie", func() -> Node: return Zombie.create(), 24)
+
+
+func _on_chunk_built(index: int) -> void:
+	if index == 0 and player.frozen:
+		player.frozen = false
+		print("[Main] Sol prêt, le joueur peut bouger.")
+
+
+func _physics_process(_delta: float) -> void:
+	# Répartition du travail : seuls quelques zombies réfléchissent à chaque
+	# image, les autres gardent leur dernière direction.
+	var list := Zombie.active
+	if list.is_empty():
+		return
+	for i in mini(THINK_PER_TICK, list.size()):
+		_think_i = (_think_i + 1) % list.size()
+		list[_think_i].think()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.is_pressed() and (event as InputEventKey).physical_keycode == KEY_F12:
+		_take_capture(false)
+
+
+func _take_capture(quit_after: bool) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var dir := "user://captures"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var stamp := Time.get_datetime_string_from_system().replace(":", "-")
+	var path := "%s/capture_%s.png" % [dir, stamp]
+	if img and img.save_png(path) == OK:
+		print("[Main] Capture : ", ProjectSettings.globalize_path(path))
+	else:
+		push_error("[Main] Capture impossible (en VR, utiliser la capture du casque).")
+	if quit_after:
+		get_tree().quit()
+
+
+func _end_bench() -> void:
+	print("[Bench] Terminé. Tâches de construction : %d | zombies actifs : %d"
+		% [Streamer.jobs_done_total, Zombie.active.size()])
+	await _take_capture(false)
+	get_tree().quit()

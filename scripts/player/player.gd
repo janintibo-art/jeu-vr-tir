@@ -1,0 +1,257 @@
+class_name Player
+extends CharacterBody3D
+## Le joueur. Deux modes :
+## - VR (casque branché ou Quest) : main droite = arme, main gauche = lampe.
+##   Stick gauche = avancer, stick droit = tourner par crans, gâchette = tirer.
+## - Écran (pas de casque) : pour tester vite sur PC.
+##   ZQSD/WASD + souris, clic gauche = tirer, F = lampe, F12 = capture.
+
+const SPEED := 2.5
+const SNAP_DEG := 30.0
+const GRAVITY := 9.8
+const EYE_HEIGHT := 1.65
+
+var vr := false
+var bench := false
+var frozen := true        # immobile tant que le sol n'est pas construit
+var hp := 100
+var head: Node3D
+var gun: Gun
+var flashlight: SpotLight3D
+
+var _origin: XROrigin3D
+var _left: XRController3D
+var _right: XRController3D
+var _snap_ready := true
+var _pitch := 0.0
+var _hurt: MeshInstance3D
+var _hurt_mat: StandardMaterial3D
+var _hurt_t := 0.0
+var _hud: Label3D
+var _hud_t := 0.0
+var _bench_fire_t := 0.0
+
+
+func setup(is_vr: bool, is_bench: bool) -> void:
+	vr = is_vr
+	bench = is_bench
+	add_to_group("player")
+	collision_layer = 2           # couche 2 : joueur
+	collision_mask = 1 | 4        # bloqué par le monde et les ennemis
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.3
+	shape.height = 1.7
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	cs.position = Vector3(0, 0.85, 0)
+	add_child(cs)
+
+	gun = Gun.new()
+	gun.shooter = self
+	flashlight = SpotLight3D.new()
+	flashlight.light_color = Color(0.9, 0.95, 1.0)
+	flashlight.light_energy = 3.0
+	flashlight.spot_range = 18.0
+	flashlight.spot_angle = 24.0
+	flashlight.spot_attenuation = 0.8
+	# Ombres de la lampe : seulement sur PC (trop cher sur Quest).
+	flashlight.shadow_enabled = not Perf.is_quest
+
+	_hud = Label3D.new()
+	_hud.font_size = 24
+	_hud.pixel_size = 0.0006
+	_hud.no_depth_test = true
+	_hud.modulate = Color(0.6, 1.0, 0.6)
+	_hud.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+
+	if vr:
+		_origin = XROrigin3D.new()
+		add_child(_origin)
+		var cam := XRCamera3D.new()
+		cam.near = 0.05
+		cam.far = 60.0
+		_origin.add_child(cam)
+		head = cam
+		_left = XRController3D.new()
+		_left.tracker = &"left_hand"
+		_left.pose = &"aim"
+		_origin.add_child(_left)
+		_right = XRController3D.new()
+		_right.tracker = &"right_hand"
+		_right.pose = &"aim"
+		_origin.add_child(_right)
+		_right.add_child(gun)
+		_left.add_child(flashlight)
+		# Petite "montre" de perf sur le poignet gauche.
+		_hud.position = Vector3(0, 0.04, 0.1)
+		_hud.rotation = Vector3(-1.2, 0, 0)
+		_left.add_child(_hud)
+		_right.button_pressed.connect(_on_right_button)
+	else:
+		var cam := Camera3D.new()
+		cam.near = 0.05
+		cam.far = 60.0
+		cam.position = Vector3(0, EYE_HEIGHT, 0)
+		add_child(cam)
+		cam.current = true
+		head = cam
+		gun.position = Vector3(0.18, -0.2, -0.35)
+		cam.add_child(gun)
+		flashlight.position = Vector3(-0.15, -0.15, -0.1)
+		cam.add_child(flashlight)
+		_hud.position = Vector3(-0.17, 0.09, -0.3)
+		_hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		cam.add_child(_hud)
+		if not bench:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+	# Voile rouge quand on est blessé.
+	_hurt_mat = StandardMaterial3D.new()
+	_hurt_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_hurt_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_hurt_mat.no_depth_test = true
+	_hurt_mat.render_priority = 10
+	_hurt_mat.albedo_color = Color(0.6, 0.0, 0.0, 0.0)
+	var q := QuadMesh.new()
+	q.size = Vector2(1.0, 1.0)
+	q.material = _hurt_mat
+	_hurt = MeshInstance3D.new()
+	_hurt.mesh = q
+	_hurt.position = Vector3(0, 0, -0.12)
+	_hurt.visible = false
+	head.add_child(_hurt)
+
+
+func hurt(dmg: int) -> void:
+	hp -= dmg
+	_hurt_t = 0.5
+	_hurt.visible = true
+	if vr:
+		_left.trigger_haptic_pulse(&"haptic", 0.0, 0.8, 0.2, 0.0)
+		_right.trigger_haptic_pulse(&"haptic", 0.0, 0.8, 0.2, 0.0)
+	if hp <= 0:
+		print("[Joueur] Mort ! (prototype : on repart avec 100 PV)")
+		hp = 100
+
+
+func _on_right_button(action: String) -> void:
+	if action == "trigger_click":
+		_shoot()
+	elif action == "ax_button":
+		flashlight.visible = not flashlight.visible
+
+
+func _shoot() -> void:
+	if gun.fire() and vr:
+		_right.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if vr or bench:
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var mm := event as InputEventMouseMotion
+		rotate_y(-mm.relative.x * 0.0025)
+		_pitch = clampf(_pitch - mm.relative.y * 0.0025, -1.4, 1.4)
+		head.rotation.x = _pitch
+	elif event is InputEventMouseButton and event.is_pressed():
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			else:
+				_shoot()
+	elif event is InputEventKey and event.is_pressed() and not event.is_echo():
+		var k := (event as InputEventKey).physical_keycode
+		if k == KEY_ESCAPE:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif k == KEY_F:
+			flashlight.visible = not flashlight.visible
+
+
+func _process(delta: float) -> void:
+	if _hurt_t > 0.0:
+		_hurt_t -= delta
+		_hurt_mat.albedo_color.a = clampf(_hurt_t, 0.0, 0.5)
+		if _hurt_t <= 0.0:
+			_hurt.visible = false
+	_hud_t -= delta
+	if _hud_t <= 0.0:
+		_hud_t = 0.5
+		_hud.text = "%d fps  %.1f ms\nPV %d  zombies %d\nfile %d" % [
+			Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()),
+			hp, Zombie.active.size(), Streamer.pending_count()]
+
+
+func _physics_process(delta: float) -> void:
+	if frozen:
+		velocity = Vector3.ZERO
+		return
+	var wish := Vector2.ZERO
+	if vr:
+		_keep_body_under_head()
+		wish = _left.get_vector2("primary")
+		_snap_turn(_right.get_vector2("primary").x)
+	elif bench:
+		wish = Vector2(0, 1)
+		_bench_aim(delta)
+	else:
+		if Input.is_physical_key_pressed(KEY_W): wish.y += 1
+		if Input.is_physical_key_pressed(KEY_S): wish.y -= 1
+		if Input.is_physical_key_pressed(KEY_A): wish.x -= 1
+		if Input.is_physical_key_pressed(KEY_D): wish.x += 1
+
+	var fwd := -head.global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var right := head.global_basis.x
+	right.y = 0.0
+	right = right.normalized()
+	var move := (fwd * wish.y + right * wish.x).limit_length(1.0) * SPEED
+	velocity.x = move.x
+	velocity.z = move.z
+	velocity.y = -0.1 if is_on_floor() else velocity.y - GRAVITY * delta
+	move_and_slide()
+
+
+## En VR, le joueur peut marcher dans sa pièce : on garde le corps
+## (la capsule de collision) sous la tête.
+func _keep_body_under_head() -> void:
+	var off := head.global_position - global_position
+	off.y = 0.0
+	if off.length_squared() > 0.0025:
+		global_position += off
+		_origin.global_position -= off
+
+
+func _snap_turn(x: float) -> void:
+	if absf(x) < 0.3:
+		_snap_ready = true
+		return
+	if not _snap_ready or absf(x) < 0.7:
+		return
+	_snap_ready = false
+	var pivot := head.global_position
+	var angle := deg_to_rad(-SNAP_DEG * signf(x))
+	global_transform = global_transform.translated(-pivot).rotated(Vector3.UP, angle).translated(pivot)
+
+
+## Mode test automatique : vise le zombie le plus proche et tire.
+func _bench_aim(delta: float) -> void:
+	var best: Zombie = null
+	var best_d := 14.0
+	for z in Zombie.active:
+		var d := z.global_position.distance_to(global_position)
+		if d < best_d:
+			best_d = d
+			best = z
+	if best:
+		var target := best.global_position + Vector3(0, 1.3, 0)
+		var look := head.global_transform.looking_at(target, Vector3.UP)
+		head.global_transform = head.global_transform.interpolate_with(look, 8.0 * delta)
+		_bench_fire_t -= delta
+		if _bench_fire_t <= 0.0:
+			_bench_fire_t = 0.3
+			_shoot()
+	else:
+		head.rotation = head.rotation.lerp(Vector3.ZERO, 4.0 * delta)

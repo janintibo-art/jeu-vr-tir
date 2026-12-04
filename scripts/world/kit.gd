@@ -1,0 +1,115 @@
+class_name Kit
+## Matériaux et formes partagés par tout le jeu.
+##
+## Partager une même ressource entre des centaines d'objets économise la
+## mémoire vidéo et évite de recompiler des shaders en plein jeu.
+## Pour l'instant tout est fabriqué en code (pas encore de modèles 3D) :
+## on remplacera ces formes par de vrais modèles plus tard.
+
+static var _inited := false
+
+static var mat_wall: StandardMaterial3D
+static var mat_floor: StandardMaterial3D
+static var mat_blood: StandardMaterial3D
+static var mat_lamp: StandardMaterial3D
+static var mat_skin: StandardMaterial3D
+static var mat_flesh: StandardMaterial3D
+static var mat_eye: StandardMaterial3D
+static var mat_metal: StandardMaterial3D
+static var mat_flash: StandardMaterial3D
+static var mat_debris: StandardMaterial3D
+
+static var mesh_debris: BoxMesh
+static var mesh_stain: QuadMesh
+static var mesh_pillar: BoxMesh
+static var mesh_lamp: BoxMesh
+static var mesh_gib: BoxMesh
+
+
+static func init() -> void:
+	if _inited:
+		return
+	_inited = true
+
+	var grime := _noise_tex(0.08)
+
+	mat_wall = StandardMaterial3D.new()
+	mat_wall.albedo_color = Color(0.30, 0.31, 0.27)
+	mat_wall.albedo_texture = grime
+	mat_wall.roughness = 0.95
+	mat_wall.uv1_scale = Vector3(4, 2, 1)
+
+	mat_floor = StandardMaterial3D.new()
+	mat_floor.albedo_color = Color(0.18, 0.17, 0.16)
+	mat_floor.albedo_texture = grime
+	mat_floor.roughness = 0.85
+	mat_floor.uv1_scale = Vector3(3, 6, 1)
+
+	mat_blood = StandardMaterial3D.new()
+	mat_blood.albedo_color = Color(0.32, 0.0, 0.01)
+	mat_blood.roughness = 0.15
+	mat_blood.metallic_specular = 0.8
+
+	mat_lamp = StandardMaterial3D.new()
+	mat_lamp.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_lamp.albedo_color = Color(1.0, 0.85, 0.6)
+
+	mat_skin = StandardMaterial3D.new()
+	mat_skin.albedo_color = Color(0.45, 0.48, 0.40)
+	mat_skin.albedo_texture = grime
+	mat_skin.roughness = 0.7
+
+	mat_flesh = StandardMaterial3D.new()
+	mat_flesh.albedo_color = Color(0.45, 0.03, 0.03)
+	mat_flesh.roughness = 0.3
+
+	mat_eye = StandardMaterial3D.new()
+	mat_eye.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_eye.albedo_color = Color(1.0, 0.1, 0.05)
+
+	mat_metal = StandardMaterial3D.new()
+	mat_metal.albedo_color = Color(0.12, 0.12, 0.13)
+	mat_metal.metallic = 0.8
+	mat_metal.roughness = 0.35
+
+	mat_flash = StandardMaterial3D.new()
+	mat_flash.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_flash.albedo_color = Color(1.0, 0.75, 0.3)
+	mat_flash.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+
+	mat_debris = StandardMaterial3D.new()
+	mat_debris.albedo_color = Color(0.22, 0.2, 0.18)
+	mat_debris.roughness = 0.9
+
+	mesh_debris = BoxMesh.new()
+	mesh_debris.size = Vector3(0.4, 0.25, 0.3)
+	mesh_debris.material = mat_debris
+
+	mesh_stain = QuadMesh.new()
+	mesh_stain.size = Vector2(1.2, 1.2)
+	mesh_stain.orientation = PlaneMesh.FACE_Y
+	mesh_stain.material = mat_blood
+
+	mesh_pillar = BoxMesh.new()
+	mesh_pillar.size = Vector3(0.5, 3.5, 0.5)
+	mesh_pillar.material = mat_wall
+
+	mesh_lamp = BoxMesh.new()
+	mesh_lamp.size = Vector3(0.8, 0.06, 0.25)
+	mesh_lamp.material = mat_lamp
+
+	mesh_gib = BoxMesh.new()
+	mesh_gib.size = Vector3(0.05, 0.05, 0.05)
+	mesh_gib.material = mat_flesh
+
+
+static func _noise_tex(freq: float) -> NoiseTexture2D:
+	var noise := FastNoiseLite.new()
+	noise.frequency = freq
+	noise.fractal_octaves = 4
+	var tex := NoiseTexture2D.new()
+	tex.width = 256
+	tex.height = 256
+	tex.seamless = true
+	tex.noise = noise
+	return tex
