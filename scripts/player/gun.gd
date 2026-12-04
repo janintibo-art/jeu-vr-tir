@@ -22,6 +22,10 @@ func _ready() -> void:
 	_part(Vector3(0.04, 0.09, 0.2), Vector3(0, 0, 0), 0.0)        # carcasse
 	_part(Vector3(0.028, 0.028, 0.16), Vector3(0, 0.025, -0.17), 0.0) # canon
 	_part(Vector3(0.035, 0.12, 0.05), Vector3(0, -0.08, 0.06), 0.3)   # crosse
+	# Points de visée lumineux (comme du tritium).
+	_part(Vector3(0.008, 0.008, 0.008), Vector3(0, 0.05, -0.24), 0.0, Kit.mat_sight)
+	_part(Vector3(0.008, 0.008, 0.008), Vector3(-0.012, 0.05, 0.08), 0.0, Kit.mat_sight)
+	_part(Vector3(0.008, 0.008, 0.008), Vector3(0.012, 0.05, 0.08), 0.0, Kit.mat_sight)
 
 	muzzle = Marker3D.new()
 	muzzle.position = Vector3(0, 0.025, -0.26)
@@ -45,10 +49,10 @@ func _ready() -> void:
 	muzzle.add_child(_light)
 
 
-func _part(size: Vector3, pos: Vector3, tilt: float) -> void:
+func _part(size: Vector3, pos: Vector3, tilt: float, mat: Material = null) -> void:
 	var m := BoxMesh.new()
 	m.size = size
-	m.material = Kit.mat_metal
+	m.material = mat if mat else Kit.mat_metal
 	var mi := MeshInstance3D.new()
 	mi.mesh = m
 	mi.position = pos

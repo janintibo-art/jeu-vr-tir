@@ -17,6 +17,8 @@ var frame_budget_ms := 1000.0 / 90.0
 var build_budget_ms := 2.0
 
 var _avg_ms := 0.0
+var _load_ms := 0.0       # travail réel (CPU ou GPU, le plus lent), sans l'attente de la V-Sync
+var _gpu_ms := 0.0
 var _worst_ms := 0.0
 var _frames := 0
 var _frames_late := 0
@@ -30,13 +32,16 @@ func _ready() -> void:
 	var dir := "user://logs"
 	DirAccess.make_dir_recursive_absolute(dir)
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-")
+	# Mesure du temps de rendu (CPU et GPU) de la vue principale.
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	_log_file = FileAccess.open("%s/perf_%s.csv" % [dir, stamp], FileAccess.WRITE)
 	if _log_file:
-		_log_file.store_line("temps_s;moy_ms;pire_ms;images_en_retard_pct;budget_construction_ms;draw_calls;objets;fps")
+		_log_file.store_line("temps_s;moy_ms;charge_ms;gpu_ms;pire_ms;images_en_retard_pct;budget_construction_ms;draw_calls;objets;fps")
 	print("[Perf] Journal : ", ProjectSettings.globalize_path(dir))
 
 
 func set_target_hz(hz: float) -> void:
+	hz = roundf(hz)
 	target_hz = hz
 	frame_budget_ms = 1000.0 / hz
 	print("[Perf] Cible : %d Hz (%.1f ms par image)" % [int(hz), frame_budget_ms])
@@ -50,10 +55,20 @@ func _process(delta: float) -> void:
 	if ms > frame_budget_ms * 1.15:
 		_frames_late += 1
 
+	# Charge réelle = le plus lent entre le CPU (scripts + physique) et le GPU.
+	# (Le temps CPU du rendu n'est pas compté : il inclut l'attente de la V-Sync.) On ne regarde pas le temps total de l'image, car avec
+	# la V-Sync il est toujours égal au budget même si la machine ne fait rien.
+	var vp := get_viewport().get_viewport_rid()
+	var cpu := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	cpu += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(vp)
+	_gpu_ms = lerpf(_gpu_ms, gpu, 0.05)
+	_load_ms = lerpf(_load_ms, maxf(cpu, gpu), 0.05)
+
 	# Réglage automatique du budget de construction.
-	if _avg_ms > frame_budget_ms * 0.95:
+	if _load_ms > frame_budget_ms * 0.85:
 		build_budget_ms = maxf(MIN_BUILD_MS, build_budget_ms - 0.1)
-	elif _avg_ms < frame_budget_ms * 0.75:
+	elif _load_ms < frame_budget_ms * 0.6:
 		build_budget_ms = minf(MAX_BUILD_MS, build_budget_ms + 0.02)
 
 	_log_timer += delta
@@ -71,9 +86,9 @@ func _write_log() -> void:
 	var objs := int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
 	var fps := Engine.get_frames_per_second()
 	var t := Time.get_ticks_msec() / 1000.0
-	print("[Perf] moy %.1f ms | pire %.1f ms | en retard %.0f%% | budget %.1f ms | draw calls %d | objets %d | %d fps"
-		% [_avg_ms, _worst_ms, late_pct, build_budget_ms, draws, objs, fps])
+	print("[Perf] image %.1f ms | charge %.1f ms (GPU %.1f) | pire %.1f ms | en retard %.0f%% | budget %.1f ms | draw calls %d | objets %d | %d fps"
+		% [_avg_ms, _load_ms, _gpu_ms, _worst_ms, late_pct, build_budget_ms, draws, objs, fps])
 	if _log_file:
-		_log_file.store_line("%.0f;%.2f;%.2f;%.1f;%.2f;%d;%d;%d"
-			% [t, _avg_ms, _worst_ms, late_pct, build_budget_ms, draws, objs, fps])
+		_log_file.store_line("%.0f;%.2f;%.2f;%.2f;%.2f;%.1f;%.2f;%d;%d;%d"
+			% [t, _avg_ms, _load_ms, _gpu_ms, _worst_ms, late_pct, build_budget_ms, draws, objs, fps])
 		_log_file.flush()

@@ -14,7 +14,7 @@ arrivent. Deux sorties : `.apk` pour Meta Quest 3, `.exe` pour PC
 
 | Sujet | Choix | Pourquoi |
 |---|---|---|
-| Moteur | Godot 4.6 (ou plus récent), GDScript | Gratuit, OpenXR intégré, exporte Quest et Windows |
+| Moteur | Godot 4.7.2, GDScript | Gratuit, OpenXR intégré, exporte Quest et Windows |
 | Rendu | **Mobile** (pas Forward+) | Le seul rendu qui tient 90 Hz sur Quest 3. Le même projet tourne sur PC |
 | VR | OpenXR + plugin « Godot OpenXR Vendors » (pour le Quest) | Standard, marche avec Quest Link sur PC |
 | Fréquence visée | 90 Hz sur Quest 3 (11,1 ms par image) | Bon compromis fluidité / marge |
@@ -86,13 +86,13 @@ ZQSD + souris, clic = tirer, F = lampe, F12 = capture, Échap = libérer la sour
 Test automatique (40 s, avance et tire tout seul, puis quitte) :
 
 ```
-Godot_v4.6.3-stable_win64.exe --path C:\chemin\vers\jeu_vr_tir -- --bench
+Godot_v4.7.2-stable_win64_console.exe --path C:\chemin\vers\jeu_vr_tir -- --bench
 ```
 
 Capture automatique (prend une image après 8 s puis quitte) :
 
 ```
-Godot_v4.6.3-stable_win64.exe --path C:\chemin\vers\jeu_vr_tir -- --capture
+Godot_v4.7.2-stable_win64_console.exe --path C:\chemin\vers\jeu_vr_tir -- --capture
 ```
 
 Les captures et le journal de perf (`perf_*.csv`) sont dans
@@ -122,23 +122,57 @@ OpenXR, puis F5.
 ### 2026-12-04 — Construction automatique sur GitHub
 - Dépôt GitHub : `janintibo-art/jeu-vr-tir` (dossier local Termux `~/jeu_vr_tir`).
 - Workflow `.github/workflows/build.yml` : à chaque push sur `main`, GitHub
-  télécharge Godot 4.6.3 + le plugin OpenXR Vendors 5.2.0, fait tourner le
+  télécharge Godot 4.7.2 + le plugin OpenXR Vendors 5.2.0, fait tourner le
   jeu 40 s en mode test (échoue s'il y a une erreur de script), puis
   exporte `jeu_vr_tir.exe` (PC) et `jeu_vr_tir_quest3.apk` (Quest 3,
   signé avec une clé de debug). Les fichiers sont dans l'onglet Actions,
   en bas de la page du run, rubrique « Artifacts ».
 - `export_presets.cfg` : préréglages « Windows » et « Quest 3 ».
 
+### 2026-12-04 — Premier test sur le PC (Godot 4.7.2, RTX 4070)
+- Installé dans `Bureau\Jeu_VR_Tir_controle` (.bat comme Mondes de Travers).
+- Import, bench 40 s et photos : code 0, **aucune erreur de script**.
+- Bench sans V-Sync : 0,3 ms par image en moyenne (~3 800 fps), 58 à 65 appels
+  de dessin, 183 tâches de construction, 1 seul pic à 54 ms au démarrage.
+- À corriger : flaques de sang carrées, giclées trop claires, et Perf baisse
+  le budget à tort quand la V-Sync est active (il mesure le temps d'image au
+  lieu du temps CPU).
+
 ## Plan des prochaines étapes
 
+But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
+énigmes, des monstres qui changent au fil de la progression et un **boss final**.
+
 1. ✅ Prototype minimal (couloir en flux, zombie, arme).
-2. ⬜ Premier test sur PC (mode écran + `--bench`), corriger les erreurs,
-   première capture.
-3. ⬜ Test avec le casque via Quest Link, puis premier `.apk` sur le Quest 3.
-4. ⬜ Vrais modèles 3D (zombies animés, arme), sons (grognements, tirs, ambiance).
-5. ⬜ Salles variées (morgue, hôpital, égouts) + occlusion culling.
-6. ⬜ Gameplay : munitions, rechargement à deux mains, vagues, score.
-7. ⬜ Profils de qualité Quest / PC (ombres, résolution, distance de vue).
+2. ✅ Premier test sur PC (aucune erreur, photos).
+3. ✱ Finitions du prototype : flaques rondes, giclées plus sombres, pistolet
+   visible (points de visée), mesure de perf CPU/GPU juste même avec V-Sync.
+4. ⬜ Test dans le casque via Quest Link (`4_vr.bat`), puis premier `.apk`
+   installé sur le Quest 3.
+5. ⬜ **Le donjon** : salles reliées par des couloirs et des portes, plan fixe
+   écrit à la main (3 niveaux). Chaque salle se charge quand on approche de
+   sa porte et se décharge derrière nous ; les portes cachent ce qui suit
+   (occlusion gratuite).
+6. ⬜ **Énigmes** : leviers, clés à porter dans la main, symboles à aligner,
+   plaques de pression. Portes verrouillées tant que l'énigme n'est pas résolue.
+   Saisie d'objets à la main en VR.
+7. ⬜ **Monstres variés**, nouveaux à chaque niveau : rampant rapide, colosse
+   lent et résistant, cracheur à distance, faux cadavre qui se relève.
+   Vrais modèles 3D animés, avec des versions simplifiées (LOD) au loin.
+8. ⬜ **Boss final** : arène dédiée, plusieurs phases, points faibles à viser.
+9. ⬜ Sons (grognements, tirs, ambiance), munitions et rechargement à deux
+   mains, menu, sauvegarde entre les niveaux.
+10. ⬜ Optimisation finale Quest 3 et `.apk` / `.exe` de sortie.
+
+### 2026-12-04 — Finitions du prototype (v3)
+- Flaques et traînées de sang rondes (texture de tache dessinée en code,
+  alpha scissor pour rester léger sur Quest).
+- Giclées rouge sombre, poussière d'impact plus sombre.
+- Pistolet plus clair avec 3 points de visée lumineux.
+- `Perf` mesure maintenant la charge réelle (CPU : scripts + physique +
+  préparation du rendu ; GPU : temps de rendu) au lieu du temps d'image.
+- Projet et construction GitHub passés en Godot 4.7.2 (version du PC).
+- Dossier de test sur le PC : `Bureau\Jeu_VR_Tir_controle` (.bat numérotés).
 
 ## Points d'attention
 

@@ -2,9 +2,10 @@ extends Node3D
 ## Point d'entrée du jeu.
 ##
 ## Options de lancement (après "--" sur la ligne de commande) :
-##   --capture   prend une capture d'écran après 8 s puis quitte
-##   --bench     test automatique de 40 s : avance, vise, tire, mesure, quitte
-## Exemple : Godot.exe --path . -- --bench
+##   --capture        joue tout seul et prend 4 photos (une toutes les 7 s), puis quitte
+##   --bench          test automatique de 40 s : avance, vise, tire, mesure, quitte
+##   --dossier=CHEMIN range les photos dans ce dossier (sinon user://captures)
+## Exemple : Godot.exe --path . -- --capture --dossier=C:\photos
 
 const THINK_PER_TICK := 4    # nombre de zombies qui "réfléchissent" par image physique
 
@@ -14,12 +15,17 @@ var capture := false
 var player: Player
 var world: ChunkStreamer
 var _think_i := 0
+var _photo_dir := "user://captures"
+var _photos_left := 4
 
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	bench = args.has("--bench")
 	capture = args.has("--capture")
+	for a in args:
+		if a.begins_with("--dossier="):
+			_photo_dir = a.trim_prefix("--dossier=").trim_prefix("\"").trim_suffix("\"")
 	Kit.init()
 	_setup_xr()
 	_setup_environment()
@@ -28,7 +34,7 @@ func _ready() -> void:
 	player = Player.new()
 	player.name = "Joueur"
 	add_child(player)
-	player.setup(vr, bench)
+	player.setup(vr, bench or capture)
 	player.global_position = Vector3(0, 0.05, -2.0)
 
 	world = ChunkStreamer.new()
@@ -38,7 +44,11 @@ func _ready() -> void:
 	world.chunk_built.connect(_on_chunk_built)
 
 	if capture:
-		get_tree().create_timer(8.0).timeout.connect(_take_capture.bind(true))
+		var t := Timer.new()
+		t.wait_time = 7.0
+		t.autostart = true
+		t.timeout.connect(_on_photo_timer)
+		add_child(t)
 	if bench:
 		get_tree().create_timer(40.0).timeout.connect(_end_bench)
 
@@ -130,13 +140,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		_take_capture(false)
 
 
+func _on_photo_timer() -> void:
+	_photos_left -= 1
+	await _take_capture(false)
+	if _photos_left <= 0:
+		print("[Main] Photos terminées.")
+		get_tree().quit()
+
+
 func _take_capture(quit_after: bool) -> void:
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
-	var dir := "user://captures"
+	var dir := _photo_dir
 	DirAccess.make_dir_recursive_absolute(dir)
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-")
-	var path := "%s/capture_%s.png" % [dir, stamp]
+	var path := "%s/capture_%s_%d.png" % [dir, stamp, Time.get_ticks_msec()]
 	if img and img.save_png(path) == OK:
 		print("[Main] Capture : ", ProjectSettings.globalize_path(path))
 	else:

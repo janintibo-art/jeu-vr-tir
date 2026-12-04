@@ -18,6 +18,8 @@ static var mat_eye: StandardMaterial3D
 static var mat_metal: StandardMaterial3D
 static var mat_flash: StandardMaterial3D
 static var mat_debris: StandardMaterial3D
+static var mat_gore: StandardMaterial3D
+static var mat_sight: StandardMaterial3D
 
 static var mesh_debris: BoxMesh
 static var mesh_stain: QuadMesh
@@ -45,8 +47,13 @@ static func init() -> void:
 	mat_floor.roughness = 0.85
 	mat_floor.uv1_scale = Vector3(3, 6, 1)
 
+	# Flaque : une tache ronde aux bords irréguliers, dessinée en code.
+	# "Alpha scissor" = bords nets sans vrai mélange transparent (moins cher sur Quest).
 	mat_blood = StandardMaterial3D.new()
-	mat_blood.albedo_color = Color(0.32, 0.0, 0.01)
+	mat_blood.albedo_color = Color(0.30, 0.0, 0.01)
+	mat_blood.albedo_texture = _splat_tex(128, 7)
+	mat_blood.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat_blood.alpha_scissor_threshold = 0.5
 	mat_blood.roughness = 0.15
 	mat_blood.metallic_specular = 0.8
 
@@ -63,14 +70,26 @@ static func init() -> void:
 	mat_flesh.albedo_color = Color(0.45, 0.03, 0.03)
 	mat_flesh.roughness = 0.3
 
+	mat_gore = StandardMaterial3D.new()
+	mat_gore.albedo_color = Color(0.22, 0.0, 0.0)
+	mat_gore.roughness = 0.25
+	mat_gore.metallic_specular = 0.3
+
 	mat_eye = StandardMaterial3D.new()
 	mat_eye.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat_eye.albedo_color = Color(1.0, 0.1, 0.05)
 
 	mat_metal = StandardMaterial3D.new()
-	mat_metal.albedo_color = Color(0.12, 0.12, 0.13)
-	mat_metal.metallic = 0.8
-	mat_metal.roughness = 0.35
+	mat_metal.albedo_color = Color(0.32, 0.32, 0.34)
+	mat_metal.metallic = 0.6
+	mat_metal.roughness = 0.4
+	# Un léger éclat pour qu'on voie l'arme même dans le noir.
+	mat_metal.emission_enabled = true
+	mat_metal.emission = Color(0.05, 0.05, 0.06)
+
+	mat_sight = StandardMaterial3D.new()
+	mat_sight.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_sight.albedo_color = Color(0.3, 1.0, 0.4)
 
 	mat_flash = StandardMaterial3D.new()
 	mat_flash.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -78,7 +97,7 @@ static func init() -> void:
 	mat_flash.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 
 	mat_debris = StandardMaterial3D.new()
-	mat_debris.albedo_color = Color(0.22, 0.2, 0.18)
+	mat_debris.albedo_color = Color(0.14, 0.13, 0.12)
 	mat_debris.roughness = 0.9
 
 	mesh_debris = BoxMesh.new()
@@ -100,7 +119,37 @@ static func init() -> void:
 
 	mesh_gib = BoxMesh.new()
 	mesh_gib.size = Vector3(0.05, 0.05, 0.05)
-	mesh_gib.material = mat_flesh
+	mesh_gib.material = mat_gore
+
+
+## Tache de sang : un disque dont le bord ondule, plus quelques gouttes autour.
+static func _splat_tex(size: int, seed_value: int) -> ImageTexture:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var waves: Array[float] = []
+	for i in 6:
+		waves.append(rng.randf_range(0.0, TAU))
+	var drops: Array[Vector3] = []
+	for i in 7:
+		var a := rng.randf() * TAU
+		var d := rng.randf_range(0.55, 0.9)
+		drops.append(Vector3(cos(a) * d, sin(a) * d, rng.randf_range(0.04, 0.1)))
+	var img := Image.create(size, size, true, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var p := Vector2(x, y) / float(size) * 2.0 - Vector2.ONE
+			var ang := p.angle()
+			var r := 0.5
+			for i in waves.size():
+				r += 0.06 * sin(ang * float(i + 2) + waves[i]) / float(i + 1)
+			var inside := p.length() < r
+			for dr in drops:
+				if p.distance_to(Vector2(dr.x, dr.y)) < dr.z:
+					inside = true
+			var shade := 1.0 - 0.35 * clampf(p.length() / maxf(r, 0.01), 0.0, 1.0)
+			img.set_pixel(x, y, Color(shade, shade, shade, 1.0 if inside else 0.0))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 
 static func _noise_tex(freq: float) -> NoiseTexture2D:

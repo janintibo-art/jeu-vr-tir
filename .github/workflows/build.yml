@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 env:
-  GODOT_VERSION: 4.6.3
+  GODOT_VERSION: 4.7.2
   VENDORS_VERSION: 5.2.0-stable
 
 jobs:
