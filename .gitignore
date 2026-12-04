@@ -5,3 +5,6 @@
 *.exe
 *.pck
 /export/
+addons/godotopenxrvendors/
+build/
+*.log

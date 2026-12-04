@@ -119,6 +119,16 @@ OpenXR, puis F5.
 - Mode écran + mode test `--bench` + captures pour tester sans casque.
 - **Pas encore testé dans Godot** : à lancer sur le PC.
 
+### 2026-12-04 — Construction automatique sur GitHub
+- Dépôt GitHub : `janintibo-art/jeu-vr-tir` (dossier local Termux `~/jeu_vr_tir`).
+- Workflow `.github/workflows/build.yml` : à chaque push sur `main`, GitHub
+  télécharge Godot 4.6.3 + le plugin OpenXR Vendors 5.2.0, fait tourner le
+  jeu 40 s en mode test (échoue s'il y a une erreur de script), puis
+  exporte `jeu_vr_tir.exe` (PC) et `jeu_vr_tir_quest3.apk` (Quest 3,
+  signé avec une clé de debug). Les fichiers sont dans l'onglet Actions,
+  en bas de la page du run, rubrique « Artifacts ».
+- `export_presets.cfg` : préréglages « Windows » et « Quest 3 ».
+
 ## Plan des prochaines étapes
 
 1. ✅ Prototype minimal (couloir en flux, zombie, arme).
