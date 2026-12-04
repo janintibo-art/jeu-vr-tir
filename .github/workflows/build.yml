@@ -8,34 +8,80 @@ on:
 env:
   GODOT_VERSION: 4.7.2
   VENDORS_VERSION: 5.2.0-stable
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+# Deux travaux séparés : le .exe sort même si l'.apk échoue.
+# Chaque étape a sa propre limite de temps : si quelque chose bloque,
+# on voit tout de suite laquelle, au lieu d'attendre 40 minutes.
 
 jobs:
-  build:
+  pc:
+    name: PC (.exe) + vérification des scripts
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - name: Récupérer le code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+
+      - name: Télécharger Godot et les modèles d'export
+        timeout-minutes: 5
+        run: bash .github/scripts/installer_godot.sh
+
+      - name: Importer le projet
+        timeout-minutes: 4
+        run: |
+          timeout -k 10 180 ./godot --headless --path . --import < /dev/null 2>&1 | tee import.log || echo "::warning::Import arrêté (code $?)"
+
+      - name: Vérifier les scripts (le jeu tourne 40 s tout seul)
+        timeout-minutes: 3
+        run: |
+          timeout -k 10 120 ./godot --headless --path . -- --bench < /dev/null 2>&1 | tee bench.log || true
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" bench.log import.log; then
+            echo "::error::Erreurs de script trouvées (voir ci-dessus)"
+            exit 1
+          fi
+
+      - name: Exporter le .exe (PC Windows)
+        timeout-minutes: 5
+        run: |
+          mkdir -p build
+          timeout -k 10 240 ./godot --headless --path . --export-release "Windows" build/jeu_vr_tir.exe < /dev/null 2>&1 | tee export_pc.log
+          test -f build/jeu_vr_tir.exe
+
+      - name: Publier le .exe
+        uses: actions/upload-artifact@v5
+        with:
+          name: jeu_vr_tir_pc
+          path: build/jeu_vr_tir.exe
+          if-no-files-found: error
+
+      - name: Publier les journaux
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: journaux_pc
+          path: "*.log"
+
+  quest:
+    name: Quest 3 (.apk)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v5
 
       - name: Installer Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Télécharger Godot et les modèles d'export
-        run: |
-          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
-          unzip -q godot.zip
-          mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot
-          chmod +x godot
-          curl -fsSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
-          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-          unzip -q templates.tpz
-          mv templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
-          rm -rf templates godot.zip templates.tpz
+        timeout-minutes: 5
+        run: bash .github/scripts/installer_godot.sh
 
       - name: Installer le plugin OpenXR Vendors (Quest)
+        timeout-minutes: 3
         run: |
           curl -fsSL -o vendors.zip "https://github.com/GodotVR/godot_openxr_vendors/releases/download/${VENDORS_VERSION}/godotopenxrvendorsaddon.zip"
           mkdir -p vendors_tmp addons
@@ -50,6 +96,7 @@ jobs:
         run: |
           keytool -genkeypair -v -keystore "$HOME/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           mkdir -p "$HOME/.config/godot"
           for f in editor_settings-4.tres "editor_settings-${GODOT_VERSION%.*}.tres"; do
             printf '%s\n' \
@@ -68,36 +115,25 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Importer le projet
-        run: ./godot --headless --path . --import 2>&1 | tee import.log
-
-      - name: Vérifier les scripts (le jeu tourne 40 s tout seul)
+        timeout-minutes: 4
         run: |
-          timeout 120 ./godot --headless --path . -- --bench 2>&1 | tee bench.log || true
-          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" bench.log import.log; then
-            echo "::error::Erreurs de script trouvées (voir ci-dessus)"
-            exit 1
-          fi
+          timeout -k 10 180 ./godot --headless --path . --import < /dev/null 2>&1 | tee import.log || echo "::warning::Import arrêté (code $?)"
 
-      - name: Exporter le .exe (PC Windows)
+      - name: Installer le modèle de construction Android
+        timeout-minutes: 3
         run: |
-          mkdir -p build
-          ./godot --headless --path . --export-release "Windows" build/jeu_vr_tir.exe
+          timeout -k 10 150 ./godot --headless --path . --install-android-build-template < /dev/null 2>&1 | tee template.log || true
+          ls android/build | head
 
       - name: Exporter le .apk (Quest 3)
+        timeout-minutes: 15
         run: |
-          ./godot --headless --path . --install-android-build-template
-          ./godot --headless --path . --export-debug "Quest 3" build/jeu_vr_tir_quest3.apk
-          ls -la build
-
-      - name: Publier le .exe
-        uses: actions/upload-artifact@v4
-        with:
-          name: jeu_vr_tir_pc
-          path: build/jeu_vr_tir.exe
-          if-no-files-found: error
+          mkdir -p build
+          timeout -k 10 840 ./godot --headless --path . --export-debug "Quest 3" build/jeu_vr_tir_quest3.apk < /dev/null 2>&1 | tee export_quest.log
+          test -f build/jeu_vr_tir_quest3.apk
 
       - name: Publier le .apk
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: jeu_vr_tir_quest3
           path: build/jeu_vr_tir_quest3.apk
@@ -105,7 +141,7 @@ jobs:
 
       - name: Publier les journaux
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
-          name: journaux
+          name: journaux_quest
           path: "*.log"

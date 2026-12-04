@@ -138,6 +138,14 @@ OpenXR, puis F5.
   le budget à tort quand la V-Sync est active (il mesure le temps d'image au
   lieu du temps CPU).
 
+### 2026-12-04 — Construction GitHub n°1 bloquée (40 min)
+- Le run a dépassé la limite de 40 min sans rien produire.
+- Correction (v4) : deux travaux séparés (PC et Quest, le .exe sort même si
+  l'.apk échoue), une limite de temps sur chaque étape et chaque commande
+  Godot, entrée clavier coupée (`< /dev/null`) pour qu'aucune question
+  (licences Android, Gradle) ne bloque, licences du SDK acceptées d'avance,
+  actions mises à jour (Node 24, setup-java v5).
+
 ## Plan des prochaines étapes
 
 But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
