@@ -267,6 +267,12 @@ func _build_lamp(k: int, serial: int, data: Dictionary) -> void:
 	light.set_meta("seed", data["lamp_seed"])
 	light.set_meta("mesh", lamp)
 	root.add_child(light)
+	# Les néons cassés grésillent (son en boucle, coupé quand ils s'éteignent).
+	if data["lamp_broken"]:
+		var buzz := Sons.make_neon_player()
+		if buzz:
+			light.add_child(buzz)
+			light.set_meta("buzz", buzz)
 	_lights.append(light)
 	root.set_meta("light", light)
 
@@ -329,3 +335,5 @@ func _flicker(delta: float) -> void:
 		else:
 			l.light_energy = base * (0.92 + 0.08 * f)
 		(l.get_meta("mesh") as Node3D).visible = on
+		if l.has_meta("buzz"):
+			(l.get_meta("buzz") as AudioStreamPlayer3D).stream_paused = not on

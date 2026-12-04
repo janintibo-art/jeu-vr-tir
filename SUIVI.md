@@ -64,6 +64,7 @@ arrivent. Deux sorties : `.apk` pour Meta Quest 3, `.exe` pour PC
 ```
 jeu_vr_tir/
   project.godot            réglages (rendu Mobile, OpenXR, 90 Hz physique)
+  assets/sons/            sons .wav et musique .ogg (fabriqués par outils/fabriquer_sons.py)
   scenes/main.tscn         scène de départ (tout le reste est construit en code)
   scripts/
     main.gd                démarrage : VR ou écran, ambiance, réserves, IA
@@ -71,6 +72,7 @@ jeu_vr_tir/
     core/stream_loader.gd  chargement en threads + file de construction
     core/pool.gd           réserve d'objets réutilisables
     world/chunk_streamer.gd  couloir construit en flux
+    core/sons.gd           sons 3D (réserve de voix) et musique
     world/kit.gd           matériaux et formes partagés
     world/gore.gd          sang, flaques, impacts
     player/player.gd       joueur VR ou écran
@@ -145,6 +147,26 @@ OpenXR, puis F5.
   Godot, entrée clavier coupée (`< /dev/null`) pour qu'aucune question
   (licences Android, Gradle) ne bloque, licences du SDK acceptées d'avance,
   actions mises à jour (Node 24, setup-java v5).
+
+### 2026-12-04 — Construction GitHub n°2
+- Travail PC réussi : `jeu_vr_tir.exe` produit.
+- Travail Quest raté : « Android build template not installed ». La commande
+  `--install-android-build-template` ne rend pas la main sans écran (coupée
+  au bout de 2 min 30 sans rien installer). Correction (v5) : le modèle est
+  décompressé à la main depuis `android_source.zip` des modèles d'export,
+  avec `android/.build_version`. SDK minimum Android passé à 29 (Quest).
+- « cannot connect to daemon at tcp:5037 » (adb absent) et l'avertissement
+  `hand_tracking` sont sans gravité.
+
+### 2026-12-04 — Sons et musique (v5)
+- 16 sons + 1 musique fabriqués par synthèse (`outils/fabriquer_sons.py`,
+  aucun fichier extérieur, aucun droit d'auteur) : tir, 3 impacts de chair,
+  ricochet, 4 grognements, cri de mort, coup reçu, 4 pas, néon qui grésille,
+  musique d'ambiance de 61 s en boucle (bourdon, vent, cloches lointaines,
+  métal raclé, battement sourd).
+- `scripts/core/sons.gd` (autoload `Sons`) : chargement en threads, 16 voix 3D
+  réutilisées, grognements espacés de 0,6 s mini, une seule réverbération,
+  musique .ogg lue en flux avec montée douce.
 
 ## Plan des prochaines étapes
 

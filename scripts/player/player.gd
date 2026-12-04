@@ -30,6 +30,7 @@ var _hurt_t := 0.0
 var _hud: Label3D
 var _hud_t := 0.0
 var _bench_fire_t := 0.0
+var _step_dist := 0.0
 
 
 func setup(is_vr: bool, is_bench: bool) -> void:
@@ -125,6 +126,7 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 func hurt(dmg: int) -> void:
 	hp -= dmg
 	_hurt_t = 0.5
+	Sons.play(&"coup", head.global_position, 0.0, 0.05)
 	_hurt.visible = true
 	if vr:
 		_left.trigger_haptic_pulse(&"haptic", 0.0, 0.8, 0.2, 0.0)
@@ -211,7 +213,15 @@ func _physics_process(delta: float) -> void:
 	velocity.x = move.x
 	velocity.z = move.z
 	velocity.y = -0.1 if is_on_floor() else velocity.y - GRAVITY * delta
+	var before := global_position
 	move_and_slide()
+	# Bruits de pas tous les 0,75 m parcourus.
+	var moved := global_position - before
+	moved.y = 0.0
+	_step_dist += moved.length()
+	if _step_dist > 0.75 and is_on_floor():
+		_step_dist = 0.0
+		Sons.play(&"pas", global_position, -8.0, 0.1)
 
 
 ## En VR, le joueur peut marcher dans sa pièce : on garde le corps

@@ -84,6 +84,7 @@ func fire() -> bool:
 	_model.rotation.x = 0.25
 	_model.position.z = 0.04
 
+	Sons.play(&"tir", muzzle.global_position, 0.0, 0.05)
 	var from := muzzle.global_position
 	var dir := -muzzle.global_basis.z
 	var query := PhysicsRayQueryParameters3D.create(from, from + dir * RANGE, MASK)
@@ -98,4 +99,5 @@ func fire() -> bool:
 			col.call("hit", pos, dir)
 		else:
 			Gore.impact(pos, hit["normal"])
+			Sons.play(&"ricochet", pos, -6.0, 0.15)
 	return true

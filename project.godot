@@ -14,6 +14,7 @@ config/features=PackedStringArray("4.7", "Mobile")
 Perf="*res://scripts/core/perf.gd"
 Streamer="*res://scripts/core/stream_loader.gd"
 Pool="*res://scripts/core/pool.gd"
+Sons="*res://scripts/core/sons.gd"
 
 [display]
 

@@ -120,10 +120,18 @@ jobs:
           timeout -k 10 180 ./godot --headless --path . --import < /dev/null 2>&1 | tee import.log || echo "::warning::Import arrêté (code $?)"
 
       - name: Installer le modèle de construction Android
-        timeout-minutes: 3
+        # Fait à la main : la commande --install-android-build-template de
+        # Godot ne rend pas la main en mode sans écran (elle bloquait 2 min 30
+        # puis était coupée, sans rien installer).
         run: |
-          timeout -k 10 150 ./godot --headless --path . --install-android-build-template < /dev/null 2>&1 | tee template.log || true
-          ls android/build | head
+          tpl="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          rm -rf android
+          mkdir -p android/build
+          unzip -q "$tpl/android_source.zip" -d android/build
+          echo -n "${GODOT_VERSION}.stable" > android/.build_version
+          echo -n "${GODOT_VERSION}.stable" > android/build/.build_version
+          touch android/build/.gdignore
+          ls -la android android/build | head -30
 
       - name: Exporter le .apk (Quest 3)
         timeout-minutes: 15

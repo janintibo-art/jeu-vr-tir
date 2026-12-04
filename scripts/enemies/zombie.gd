@@ -27,6 +27,7 @@ var _phase := 0.0
 var _flinch := 0.0
 var _attack_cd := 0.0
 var _visual: MeshInstance3D
+var _growl_t := 0.0
 
 
 static func create() -> Zombie:
@@ -54,6 +55,7 @@ func on_take() -> void:
 	_attack_cd = 1.0
 	_dist = 99.0
 	_dir = Vector3.ZERO
+	_growl_t = randf_range(1.0, 6.0)
 	speed = randf_range(0.9, 2.1)
 	_phase = randf() * TAU
 	_visual.rotation = Vector3.ZERO
@@ -79,12 +81,18 @@ func _physics_process(delta: float) -> void:
 	_phase += delta * speed * 3.0
 	_flinch = maxf(0.0, _flinch - delta * 2.5)
 	_attack_cd -= delta
+	_growl_t -= delta
+	if _growl_t <= 0.0:
+		_growl_t = randf_range(3.0, 8.0)
+		if _dist < 18.0:
+			Sons.play(&"grogne", global_position + Vector3(0, 1.6, 0), -2.0, 0.15)
 
 	var move := _dir * speed * (1.0 - _flinch)
 	if _dist < ATTACK_RANGE:
 		move = Vector3.ZERO
 		if _attack_cd <= 0.0 and _target and _target.has_method("hurt"):
 			_target.call("hurt", 10)
+			Sons.play(&"grogne", global_position + Vector3(0, 1.6, 0), 2.0, 0.1)
 			_attack_cd = 1.3
 	velocity.x = move.x
 	velocity.z = move.z
@@ -107,6 +115,7 @@ func hit(pos: Vector3, dir: Vector3) -> void:
 	hp -= MAX_HP if headshot else 1
 	_flinch = 1.0
 	Gore.blood(pos, dir, headshot)
+	Sons.play(&"chair", pos, 0.0, 0.12)
 	if hp <= 0:
 		_die(pos, dir)
 
@@ -114,6 +123,7 @@ func hit(pos: Vector3, dir: Vector3) -> void:
 func _die(pos: Vector3, dir: Vector3) -> void:
 	Gore.blood(pos, dir, true)
 	Gore.stain(global_position)
+	Sons.play(&"mort", global_position + Vector3(0, 1.4, 0), 2.0, 0.1)
 	Pool.release(self)
 
 
