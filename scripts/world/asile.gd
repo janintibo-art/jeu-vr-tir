@@ -71,6 +71,17 @@ static func init() -> void:
 	mat_ceiling.albedo_color = Color(0.5, 0.48, 0.42)
 	mat_ceiling.albedo_texture = Kit._noise_tex(0.05)
 	mat_ceiling.roughness = 0.95
+	# Vraies textures photo si elles sont là (sinon celles fabriquées en code).
+	var ph := Kit.photo("asile_mur", 2.0, Color(0.85, 0.84, 0.76))
+	if ph:
+		mat_wall = ph
+	ph = Kit.photo("asile_sol", 2.0, Color(0.72, 0.7, 0.64))
+	if ph:
+		mat_floor = ph
+	ph = Kit.photo("asile_plafond", 1.0, Color(0.75, 0.73, 0.68))
+	if ph:
+		ph.normal_scale = 0.35          # relief doux : évite le scintillement au plafond
+		mat_ceiling = ph
 	mat_pillar = mat_wall.duplicate() as StandardMaterial3D
 	mat_pillar.uv1_triplanar = true
 	mat_pillar.uv1_world_triplanar = true
@@ -85,6 +96,11 @@ static func init() -> void:
 	_m_cloth = _mat(Color(1.0, 0.94, 0.75), 0.95, 0.0)
 	_m_cloth.albedo_texture = Kit._noise_tex(0.15)       # tissu jauni, taché
 	_m_wood = _mat(Color(0.3, 0.2, 0.13), 0.8, 0.0)
+	var wood_ph := Kit.photo("bois", 1.0, Color(0.7, 0.62, 0.55))
+	if wood_ph:
+		wood_ph.uv1_triplanar = true
+		wood_ph.uv1_scale = Vector3(1.2, 1.2, 1.2)
+		_m_wood = wood_ph
 	_m_enamel = _mat(Color(1.0, 0.98, 0.9), 0.2, 0.1)
 	_m_enamel.albedo_texture = Kit._noise_tex(0.08)
 	_m_bloodwater = _mat(Color(0.16, 0.01, 0.0), 0.05, 0.3)

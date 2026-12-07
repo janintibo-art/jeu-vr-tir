@@ -1,0 +1,8 @@
+asile_mur : Tiles141 - https://ambientcg.com/view?id=Tiles141 - CC0 1.0 (ambientCG.com)
+asile_sol : Tiles012 - https://ambientcg.com/view?id=Tiles012 - CC0 1.0 (ambientCG.com)
+asile_plafond : PaintedPlaster017 - https://ambientcg.com/view?id=PaintedPlaster017 - CC0 1.0 (ambientCG.com)
+herbe : Ground037 - https://ambientcg.com/view?id=Ground037 - CC0 1.0 (ambientCG.com)
+pierre : Rock030 - https://ambientcg.com/view?id=Rock030 - CC0 1.0 (ambientCG.com)
+ecorce : Bark014 - https://ambientcg.com/view?id=Bark014 - CC0 1.0 (ambientCG.com)
+rouille : Metal041B - https://ambientcg.com/view?id=Metal041B - CC0 1.0 (ambientCG.com)
+bois : Planks037A - https://ambientcg.com/view?id=Planks037A - CC0 1.0 (ambientCG.com)

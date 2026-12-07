@@ -447,3 +447,10 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Résolution dynamique dans le casque (Perf.enable_dynamic_scale) : Quest haute de 0,9 à 1,3 (départ 1,1) ; monte de 0,025/s si le GPU a de la marge (< 65 % du budget, aucune image en retard), descend de 0,05 dès qu'il y a des retards. La valeur est affichée dans les lignes [Perf] (« résolution »).
 - Asile : relief (normal map) sur la faïence et le damier, carrelage brillant là où il est propre (carte de rugosité).
 - À MESURER DANS LE CASQUE : rien n'a pu être mesuré sur un vrai Quest 3. Journal de perf sur le Quest : /sdcard/Android/data/org.jeuvrtir.prototype/files/logs/ (adb pull). Si ça rame : `--qualite=1` ou baisser Qualite.lamp_shadows().
+
+## v21 (2026-12-07) : vraies textures photo (ambientCG, CC0)
+
+- Téléchargées sur le PC de Tibo (avec son accord) et poussées dans la branche `textures-photo` (commit ac69120), reprises ici avec leurs fichiers .import (compression VRAM ETC2/S3TC, mipmaps, normal maps marquées comme telles, 1024 max) : asile_mur (Tiles141), asile_sol (Tiles012), asile_plafond (PaintedPlaster017), herbe (Ground037), pierre (Rock030), ecorce (Bark014), rouille (Metal041B), bois (Planks037A). Crédits dans assets/textures/CREDITS.txt.
+- Kit.photo(nom, répétitions, teinte) : charge couleur/normal/rugosité, ou null si absent (le jeu garde alors les textures fabriquées en code).
+- Utilisées pour : murs, sol et plafond de l'asile ; sol d'herbe et murs/colonnes en pierre dehors ; écorce des arbres ; portes en fer rouillé (tous les niveaux) ; caisses et tables en bois.
+- La branche textures-photo peut être supprimée une fois la v21 poussée sur main.

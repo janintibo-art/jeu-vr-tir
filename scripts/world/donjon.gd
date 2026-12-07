@@ -107,6 +107,13 @@ static func _init_shared() -> void:
 	_mat_door.albedo_color = Color(0.35, 0.3, 0.27)
 	_mat_door.metallic = 0.35
 	_mat_door.uv1_world_triplanar = true
+	var rust := Kit.photo("rouille", 1.0, Color(0.8, 0.75, 0.72))
+	if rust:
+		rust.uv1_triplanar = true
+		rust.uv1_world_triplanar = true
+		rust.uv1_scale = Vector3(0.6, 0.6, 0.6)
+		rust.metallic = 0.4
+		_mat_door = rust
 	_door_panel = BoxMesh.new()
 	_door_panel.size = Vector3(DonjonPlan.DOOR_W, DonjonPlan.DOOR_H, 0.14)
 	_door_panel.material = _mat_door
@@ -129,6 +136,10 @@ static func _init_shared() -> void:
 	wood.albedo_color = Color(0.16, 0.1, 0.07)
 	wood.albedo_texture = Kit.mat_skin.albedo_texture
 	wood.roughness = 0.85
+	var wood_ph := Kit.photo("bois", 1.0, Color(0.6, 0.5, 0.42))
+	if wood_ph:
+		wood_ph.uv1_triplanar = true
+		wood = wood_ph
 	_mesh_crate = BoxMesh.new()
 	_mesh_crate.size = Vector3(1.0, 1.0, 1.0)
 	_mesh_crate.material = wood
@@ -287,6 +298,9 @@ func _setup_level_materials() -> void:
 		var stone := Kit.mat_ceiling.duplicate() as StandardMaterial3D
 		stone.uv1_scale = Vector3.ONE
 		stone.albedo_color = Color(0.4, 0.42, 0.37) * tint
+		var ph := Kit.photo("pierre", 1.0, Color(0.75, 0.78, 0.72) * tint)
+		if ph:
+			stone = ph
 		_mats["mur"] = stone
 		var col := stone.duplicate() as StandardMaterial3D
 		col.uv1_triplanar = true

@@ -102,6 +102,9 @@ static func init() -> void:
 	mat_grass_floor.normal_texture = bump
 	mat_grass_floor.roughness = 0.95
 	mat_grass_floor.uv1_scale = Vector3(0.5, 0.5, 1)
+	var ph := Kit.photo("herbe", 1.0, Color(0.62, 0.66, 0.55))
+	if ph:
+		mat_grass_floor = ph
 
 	var leaf_noise := FastNoiseLite.new()
 	leaf_noise.frequency = 0.06
@@ -120,6 +123,11 @@ static func init() -> void:
 	mat_bark.albedo_color = Color(0.17, 0.13, 0.1)
 	mat_bark.albedo_texture = Kit.mat_skin.albedo_texture
 	mat_bark.roughness = 1.0
+	ph = Kit.photo("ecorce", 1.0, Color(0.8, 0.75, 0.7))
+	if ph:
+		ph.uv1_triplanar = true
+		ph.uv1_scale = Vector3(1.5, 1.5, 1.5)
+		mat_bark = ph
 
 	var grass_shader := Shader.new()
 	grass_shader.code = GRASS_SHADER

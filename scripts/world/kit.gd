@@ -197,6 +197,27 @@ static func _pbr(dir: String, tint: Color, fallback: Texture2D, uv: Vector3, rou
 	return m
 
 
+## Vraie texture photo (ambientCG, CC0) rangée dans assets/textures/<nom>/ :
+## couleur.jpg, normal.jpg, rugosite.jpg. Renvoie null si elle n'est pas là
+## (le jeu garde alors la texture fabriquée en code).
+## "repeat" = nombre de répétitions par tuile de 2,5 m.
+static func photo(nom: String, repeat := 1.0, tint := Color.WHITE) -> StandardMaterial3D:
+	var base := "res://assets/textures/%s/" % nom
+	if not ResourceLoader.exists(base + "couleur.jpg"):
+		return null
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.albedo_texture = load(base + "couleur.jpg")
+	if ResourceLoader.exists(base + "normal.jpg"):
+		m.normal_enabled = true
+		m.normal_texture = load(base + "normal.jpg")
+	if ResourceLoader.exists(base + "rugosite.jpg"):
+		m.roughness_texture = load(base + "rugosite.jpg")
+		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.uv1_scale = Vector3(repeat, repeat, 1)
+	return m
+
+
 static func _noise_tex(freq: float) -> NoiseTexture2D:
 	var noise := FastNoiseLite.new()
 	noise.frequency = freq
