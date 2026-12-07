@@ -220,11 +220,12 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 6. ✱ **Énigmes** (v9, à valider) : leviers, clés à porter dans la main, symboles à aligner,
    plaques de pression. Portes verrouillées tant que l'énigme n'est pas résolue.
    Saisie d'objets à la main en VR.
-7. ✱ **Monstres variés** (v10 : faux cadavre, cracheur, colosse ; rampant à faire), nouveaux à chaque niveau : rampant rapide, colosse
+7. ✱ **Monstres variés** (v10 : faux cadavre, cracheur, colosse ; v14 : chien zombie ; rampant à faire).
    lent et résistant, cracheur à distance, faux cadavre qui se relève.
    Vrais modèles 3D animés, avec des versions simplifiées (LOD) au loin.
 8. ✱ **Boss final** (v11 : le Gardien) : arène dédiée, plusieurs phases, points faibles à viser.
 8b. ✱ **Dehors après le boss** (v12-v13 : niveau 4, ruines, cimetière, village, tour).
+8c. ✱ **Armes** (v14 : hache au corps à corps, changer d'arme).
 9. ⬜ Sons (grognements, tirs, ambiance), munitions et rechargement à deux
    mains, menu, sauvegarde entre les niveaux.
 10. ⬜ Optimisation finale Quest 3 et `.apk` / `.exe` de sortie.
@@ -369,6 +370,26 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
   tertres) passent par `data["extra"]` (un MultiMesh chacun).
 - Testé dans le cloud : tout le niveau 4 traversé par le mode test (levier,
   clé, tour), sans erreur.
+
+### 2026-12-07 — Chiens zombies et hache (v14)
+- **Chien zombie** (`scripts/enemies/chien.gd`) : un gros chien maigre, côtes
+  à nu, yeux rouges. Corps et galop entièrement faits en code (pas de modèle,
+  pas d'animation à charger). C'est une sorte de la réserve de zombies
+  (`"chien"` dans `Zombie.KINDS`) : même IA, mêmes portes. Très rapide, 2 PV,
+  il **bondit** pour mordre quand il est à moins de 3,2 m.
+  Présent partout un peu, en meute dans le village du niveau 4.
+- **Hache** (`scripts/player/hache.gd`), silencieuse (ne réveille personne) :
+  - en VR, on frappe pour de vrai : le tranchant est suivi d'une image à
+    l'autre (2 petits rayons seulement quand la main va vite) ; coup normal
+    = 2 balles, coup très rapide (> 4,5 m/s) = 3 balles ; vibration au contact ;
+  - à l'écran : clic = coup de hache animé.
+- **Changer d'arme** : bouton B (main droite) en VR ; 1 / 2, A (clavier
+  français) ou molette à l'écran. L'arme tenue s'affiche sur la montre.
+- `hit(pos, dir, power)` : les zombies et le boss acceptent un coup plus fort.
+- Nouveaux sons (fabriquer_sons.py) : `hache` (souffle), `chien_1/2`.
+- Mode test : il prend la hache quand un monstre est à moins de 1,9 m.
+  Testé dans le cloud : 4 niveaux et le boss sans erreur, chiens tués à la
+  hache et au pistolet. Le geste VR reste à essayer dans le casque.
 
 ## Points d'attention
 

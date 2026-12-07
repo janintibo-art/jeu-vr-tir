@@ -45,7 +45,12 @@ const KINDS := {
 	"cracheur": {"taille": 0.95, "pv": 3, "tete": 3, "coup": 8, "portee": 1.2, "vitesse": [1.0, 1.4], "course": false, "recul": 1.0, "teinte": Color(0.62, 0.85, 0.5)},
 	# Colosse : énorme, lent, très résistant, frappe fort.
 	"colosse": {"taille": 1.4, "pv": 14, "tete": 4, "coup": 25, "portee": 1.75, "vitesse": [0.8, 1.05], "course": false, "recul": 0.2, "teinte": Color(0.72, 0.5, 0.45)},
+	# Chien zombie : petit, très rapide, bondit pour mordre. Corps fait en code (chien.gd).
+	"chien": {"taille": 1.0, "pv": 2, "tete": 2, "tete_h": 0.75, "coup": 7, "portee": 1.0, "vitesse": [3.8, 4.6], "course": false, "recul": 0.7, "teinte": Color(1, 1, 1)},
 }
+const LEAP_DIST := 3.2         # le chien bondit quand il est à moins de 3,2 m
+const LEAP_SPEED := 7.5
+const LEAP_TIME := 0.32
 const SPIT_MIN := 4.5          # le cracheur crache entre 4,5 et 12 m
 const SPIT_MAX := 12.0
 const SPIT_DELAY := 2.4
@@ -92,6 +97,9 @@ var _shape: CollisionShape3D
 var _stuck_t := 0.0        # temps passé à pousser contre un obstacle
 var _side_t := 0.0         # > 0 : il contourne l'obstacle par le côté
 var _side := 1.0
+var _dog: ChienCorps       # corps de chien (créé la première fois qu'il sert)
+var _leap_t := 0.0         # > 0 : le chien est en plein bond
+var _leap_dir := Vector3.ZERO
 
 
 static func create() -> Zombie:
@@ -325,6 +333,22 @@ func _apply_kind(k: String) -> void:
 	cap.radius = 0.3 * t
 	cap.height = 1.8 * t
 	_shape.position = Vector3(0, 0.9 * t, 0)
+	_leap_t = 0.0
+	var dog := k == "chien"
+	_model.visible = not dog
+	if dog:
+		if _dog == null:
+			_dog = ChienCorps.new()
+			add_child(_dog)
+		_dog.visible = true
+		_dog.reset()
+		# Capsule couchée en hauteur : le chien est bas sur pattes.
+		cap.radius = 0.4
+		cap.height = 1.05
+		_shape.position = Vector3(0, 0.55, 0)
+		return
+	if _dog:
+		_dog.visible = false
 	if not _kind_mats.has(k):
 		var base: Material = _meshes[0].material_override if not _meshes.is_empty() else null
 		if k == "zombie" or not (base is StandardMaterial3D):
@@ -430,15 +454,35 @@ func _physics_process(delta: float) -> void:
 	if _growl_t <= 0.0:
 		_growl_t = randf_range(3.0, 8.0)
 		if _dist < 18.0:
-			Sons.play(&"grogne", global_position + Vector3(0, 1.6, 0), -2.0, 0.15)
+			if kind == "chien":
+				Sons.play(&"chien", global_position + Vector3(0, 0.6, 0), -2.0, 0.15)
+			else:
+				Sons.play(&"grogne", global_position + Vector3(0, 1.6, 0), -2.0, 0.15)
 
 	var move := _dir * speed
-	if _busy_t > 0.0:
+	if _busy_t > 0.0 and kind != "chien":
 		move *= 0.15   # il ralentit pendant qu'il frappe ou encaisse
 	if _rising_t > 0.0:
 		_rising_t -= delta
 		move = Vector3.ZERO
 	var reach: float = _k["portee"]
+	if kind == "chien" and _rising_t <= 0.0:
+		# Le chien bondit sur nous quand il est assez près.
+		if _leap_t > 0.0:
+			_leap_t -= delta
+			move = _leap_dir * LEAP_SPEED
+			if _leap_t <= 0.0:
+				_land_blow()
+		elif _dist < LEAP_DIST and _dist > 0.9 and _can_reach and _attack_cd <= 0.0:
+			_attack_cd = 1.4
+			_leap_t = LEAP_TIME
+			var to := _target.global_position - global_position
+			to.y = 0.0
+			_leap_dir = to.normalized()
+			_dir = _leap_dir
+			_busy_t = _play("Attack", 1.0)
+			velocity.y = 2.2
+			Sons.play(&"chien", global_position + Vector3(0, 0.6, 0), 3.0, 0.1)
 	_spit_cd -= delta
 	if kind == "cracheur" and _sees and _dist > SPIT_MIN and _rising_t <= 0.0:
 		# Il s'arrête, se tourne vers nous et crache.
@@ -453,6 +497,8 @@ func _physics_process(delta: float) -> void:
 			get_tree().create_timer(maxf(0.2, _busy_t * 0.45), false).timeout.connect(_spit)
 		elif _busy_t <= 0.0 and _current() != "Idle":
 			_play("Idle", 1.0)
+	elif _leap_t > 0.0:
+		pass
 	elif _dist < reach and _can_reach:
 		move = Vector3.ZERO
 		if _attack_cd <= 0.0 and _target and _target.has_method("hurt"):
@@ -468,7 +514,10 @@ func _physics_process(delta: float) -> void:
 		move = move.rotated(Vector3.UP, _side * 1.2)
 	velocity.x = move.x
 	velocity.z = move.z
-	velocity.y = -0.1 if is_on_floor() else velocity.y - GRAVITY * delta
+	if velocity.y > 0.0 or not is_on_floor():
+		velocity.y -= GRAVITY * delta
+	else:
+		velocity.y = -0.1
 	var before := global_position
 	move_and_slide()
 	var wanted := Vector2(move.x, move.z).length() * delta
@@ -485,6 +534,13 @@ func _physics_process(delta: float) -> void:
 		rotation.y = lerp_angle(rotation.y, atan2(-_dir.x, -_dir.z), 4.0 * delta)
 
 
+## Où viser sur ce monstre (mode test, hache).
+func aim_point() -> Vector3:
+	if kind == "chien":
+		return global_position + Vector3(0, 0.85, 0) - global_basis.z * 0.6
+	return global_position + Vector3(0, 1.3 * float(_k["taille"]) * (1.0 if not _fake else 0.2), 0)
+
+
 func _gait() -> String:
 	return "Run" if speed > RUN_SPEED and _names.has("Run") else "Walk"
 
@@ -497,9 +553,15 @@ func _move_anim() -> void:
 func _land_blow() -> void:
 	if _dead_t >= 0.0 or not get_meta("pool_active", false):
 		return
-	if _dist < float(_k["portee"]) + 0.3 and _can_reach and _target and _target.has_method("hurt"):
+	if _target == null:
+		return
+	var d := Vector2(_target.global_position.x - global_position.x, _target.global_position.z - global_position.z).length()
+	if d < float(_k["portee"]) + 0.3 and _can_reach and _target.has_method("hurt"):
 		_target.call("hurt", int(_k["coup"]))
-		Sons.play(&"grogne", global_position + Vector3(0, 1.6, 0), 2.0, 0.1)
+		if kind == "chien":
+			Sons.play(&"chair", _target.global_position + Vector3(0, 1.0, 0), 0.0, 0.1)
+		else:
+			Sons.play(&"grogne", global_position + Vector3(0, 1.6, 0), 2.0, 0.1)
 
 
 func _spit() -> void:
@@ -514,6 +576,10 @@ func _spit() -> void:
 
 ## Fait avancer l'animation, plus ou moins souvent selon la distance.
 func _animate(delta: float) -> void:
+	if kind == "chien":
+		if _dist < VIEW_DIST:
+			_dog.animate(delta, Vector2(velocity.x, velocity.z).length())
+		return
 	if _anim == null or _frozen_pose:
 		return
 	_anim_acc += delta
@@ -529,6 +595,8 @@ func _animate(delta: float) -> void:
 
 ## Joue une animation par son nom court. Renvoie sa durée (en secondes).
 func _play(short: String, speed_scale: float) -> float:
+	if kind == "chien":
+		return _dog.play(short)
 	if _anim == null or not _names.has(short):
 		return 0.5
 	var full: String = _names[short]
@@ -538,20 +606,23 @@ func _play(short: String, speed_scale: float) -> float:
 
 
 func _current() -> String:
-	if _anim == null:
+	if _anim == null or kind == "chien":
 		return ""
 	var c := String(_anim.current_animation)
 	c = c.get_slice("/", c.get_slice_count("/") - 1)
 	return c.get_slice("|", c.get_slice_count("|") - 1)
 
 
-## Appelé par l'arme quand une balle touche.
-func hit(pos: Vector3, dir: Vector3) -> void:
+## Appelé par l'arme quand une balle touche (power = 1), ou par la hache
+## (power plus fort : un coup bien donné vaut plusieurs balles).
+func hit(pos: Vector3, dir: Vector3, power: int = 1) -> void:
 	if _dead_t >= 0.0:
 		return
 	wake()
-	var headshot := pos.y - global_position.y > HEAD_HEIGHT * float(_k["taille"])
-	hp -= int(_k["tete"]) if headshot else 1
+	var head_h: float = _k.get("tete_h", HEAD_HEIGHT * float(_k["taille"]))
+	var headshot := pos.y - global_position.y > head_h
+	hp -= (int(_k["tete"]) if headshot else 1) * power
+	_leap_t = 0.0
 	Gore.blood(pos, dir, headshot)
 	Sons.play(&"chair", pos, 0.0, 0.12)
 	if hp <= 0:

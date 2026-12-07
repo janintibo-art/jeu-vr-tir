@@ -2,9 +2,11 @@ class_name Player
 extends CharacterBody3D
 ## Le joueur. Deux modes :
 ## - VR (casque branché ou Quest) : main droite = arme, main gauche = lampe.
-##   Stick gauche = avancer, stick droit = tourner par crans, gâchette = tirer.
+##   Stick gauche = avancer, stick droit = tourner par crans, gâchette = tirer,
+##   B = changer d'arme (pistolet / hache : avec la hache, on frappe pour de vrai).
 ## - Écran (pas de casque) : pour tester vite sur PC.
-##   ZQSD/WASD + souris, clic gauche = tirer, F = lampe, F12 = capture.
+##   ZQSD/WASD + souris, clic gauche = tirer / frapper, F = lampe, F12 = capture,
+##   1 / 2, A (clavier français) ou molette = changer d'arme.
 
 const SPEED := 2.5
 const SNAP_DEG := 30.0
@@ -17,6 +19,8 @@ var frozen := true        # immobile tant que le sol n'est pas construit
 var hp := 100
 var head: Node3D
 var gun: Gun
+var axe: Hache
+var weapon := 0            # 0 = pistolet, 1 = hache
 var flashlight: SpotLight3D
 
 var _origin: XROrigin3D
@@ -58,6 +62,9 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 
 	gun = Gun.new()
 	gun.shooter = self
+	axe = Hache.new()
+	axe.shooter = self
+	axe.vr = vr
 	flashlight = SpotLight3D.new()
 	flashlight.light_color = Color(0.9, 0.95, 1.0)
 	flashlight.light_energy = 3.0
@@ -91,6 +98,8 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 		_right.pose = &"aim"
 		_origin.add_child(_right)
 		_right.add_child(gun)
+		_right.add_child(axe)
+		axe.on_hit = func(strength: float) -> void: _right.trigger_haptic_pulse(&"haptic", 0.0, strength, 0.12, 0.0)
 		_left.add_child(flashlight)
 		# Petite "montre" de perf sur le poignet gauche.
 		_hud.position = Vector3(0, 0.04, 0.1)
@@ -107,6 +116,10 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 		head = cam
 		gun.position = Vector3(0.18, -0.2, -0.35)
 		cam.add_child(gun)
+		# Penchée sur le côté : on voit le fer, et le coup part en diagonale.
+		axe.position = Vector3(0.26, -0.3, -0.32)
+		axe.rotation = Vector3(0, 0.25, -1.1)
+		cam.add_child(axe)
 		flashlight.position = Vector3(-0.15, -0.15, -0.1)
 		cam.add_child(flashlight)
 		_hud.position = Vector3(-0.17, 0.09, -0.3)
@@ -114,6 +127,8 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 		cam.add_child(_hud)
 		if not bench:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+	axe.set_active(false)
 
 	# Voile rouge quand on est blessé.
 	_hurt_mat = StandardMaterial3D.new()
@@ -197,9 +212,29 @@ func _on_right_button(action: String) -> void:
 		_shoot()
 	elif action == "ax_button":
 		flashlight.visible = not flashlight.visible
+	elif action == "by_button":
+		switch_weapon(1 - weapon)
+
+
+## Prend le pistolet (0) ou la hache (1).
+func switch_weapon(w: int) -> void:
+	if w == weapon:
+		return
+	weapon = w
+	gun.visible = weapon == 0
+	axe.set_active(weapon == 1)
+	Sons.play(&"ricochet", gun.global_position, -18.0, 0.3)
+	if vr:
+		_right.trigger_haptic_pulse(&"haptic", 0.0, 0.3, 0.05, 0.0)
+	_hud_t = 0.0
 
 
 func _shoot() -> void:
+	if weapon == 1:
+		# En VR, la hache frappe d'elle-même quand on fait le geste.
+		if not vr:
+			axe.swing()
+		return
 	if gun.fire() and vr:
 		_right.trigger_haptic_pulse(&"haptic", 0.0, 0.6, 0.06, 0.0)
 
@@ -214,7 +249,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		head.rotation.x = _pitch
 	elif event is InputEventMouseButton and event.is_pressed():
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT:
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			switch_weapon(1 - weapon)
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			else:
@@ -225,6 +262,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif k == KEY_F:
 			flashlight.visible = not flashlight.visible
+		elif k == KEY_1:
+			switch_weapon(0)
+		elif k == KEY_2:
+			switch_weapon(1)
+		elif k == KEY_Q:
+			# Touche A sur un clavier français (Q sur un clavier anglais).
+			switch_weapon(1 - weapon)
 		elif k == KEY_E and on_hand.is_valid():
 			on_hand.call("toggle", head, false)
 
@@ -248,9 +292,9 @@ func _process(delta: float) -> void:
 	_hud_t -= delta
 	if _hud_t <= 0.0:
 		_hud_t = 0.5
-		_hud.text = "%d fps  %.1f ms\nPV %d  zombies %d\nfile %d" % [
+		_hud.text = "%d fps  %.1f ms\nPV %d  zombies %d\nfile %d  %s" % [
 			Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()),
-			hp, Zombie.active.size(), Streamer.pending_count()]
+			hp, Zombie.active.size(), Streamer.pending_count(), "HACHE" if weapon == 1 else "pistolet"]
 
 
 func _physics_process(delta: float) -> void:
@@ -359,15 +403,17 @@ func _bench_aim(delta: float) -> void:
 		if d >= best_d or not z.awake:
 			continue
 		# Seulement s'il est en vue (pas derrière un mur ou une porte fermée).
-		var q := PhysicsRayQueryParameters3D.create(head.global_position, z.global_position + Vector3(0, 1.3, 0), 1)
+		var q := PhysicsRayQueryParameters3D.create(head.global_position, z.aim_point(), 1)
 		if space.intersect_ray(q).is_empty():
 			best_d = d
 			best = z
 	var target := Vector3.ZERO
 	var has_target := false
 	if best:
-		target = best.global_position + Vector3(0, 1.3, 0)
+		target = best.aim_point()
 		has_target = true
+	# Tout près : la hache (et elle ne fait pas de bruit) ; sinon le pistolet.
+	switch_weapon(1 if best and best_d < 1.9 else 0)
 	# Le boss : on vise son point faible, sauf si un zombie est tout près.
 	var b := Boss.current
 	if b and not b.dead and (best == null or best_d > 5.0):
@@ -381,7 +427,7 @@ func _bench_aim(delta: float) -> void:
 		var look := head.global_transform.looking_at(target, Vector3.UP)
 		head.global_transform = head.global_transform.interpolate_with(look, 8.0 * delta)
 		# Le pistolet est décalé sous la caméra : on le pointe lui aussi sur la cible.
-		if gun.global_position.distance_to(target) > 0.5:
+		if weapon == 0 and gun.global_position.distance_to(target) > 0.5:
 			gun.look_at(target, Vector3.UP)
 		_bench_fire_t -= delta
 		if _bench_fire_t <= 0.0:

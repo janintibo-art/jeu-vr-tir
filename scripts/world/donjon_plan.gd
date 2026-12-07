@@ -25,7 +25,7 @@ class_name DonjonPlan
 ##   ciel     couleur du ciel et de la brume (dehors)
 ##   fin      (facultatif) message quand on quitte le niveau par la sortie
 ##   monstres proportions des sortes de monstres (voir Zombie.KINDS) :
-##            zombie, cadavre (faux mort qui se relève), cracheur, colosse
+##            zombie, cadavre (faux mort qui se relève), cracheur, colosse, chien
 ##   sortie   {"zone", "x", "z", "vider": [zones à nettoyer avant de pouvoir sortir]}
 ##   portes   [A, B, x, z] ou [A, B, x, z, [zones à nettoyer pour l'ouvrir]]
 ##            ou [A, B, x, z, {"vider": [...], "verrous": [énigmes], "indice": "..."}]
@@ -48,7 +48,7 @@ static func niveaux() -> Array:
 			"teinte": Color(1.0, 1.0, 1.0),
 			"ambiance": Color(0.35, 0.22, 0.2),
 			"coureurs": 0.1,
-			"monstres": {"zombie": 0.75, "cadavre": 0.25},
+			"monstres": {"zombie": 0.6, "cadavre": 0.25, "chien": 0.15},
 			"depart": Vector3(0, 0, -1.5),
 			"zones": {
 				"A": {"nom": "Cellule de départ", "r": [-3, -6, 3, 0], "h": 3.2, "style": "salle", "deco": "caisses", "zombies": 0},
@@ -85,7 +85,7 @@ static func niveaux() -> Array:
 			"teinte": Color(0.82, 0.78, 0.72),
 			"ambiance": Color(0.3, 0.24, 0.18),
 			"coureurs": 0.2,
-			"monstres": {"zombie": 0.5, "cadavre": 0.2, "cracheur": 0.3},
+			"monstres": {"zombie": 0.4, "cadavre": 0.15, "cracheur": 0.3, "chien": 0.15},
 			"depart": Vector3(0, 0, -1.5),
 			"zones": {
 				"A": {"nom": "Descente", "r": [-3, -6, 3, 0], "h": 3.5, "style": "salle", "deco": "", "zombies": 0},
@@ -130,7 +130,7 @@ static func niveaux() -> Array:
 			"teinte": Color(0.85, 0.62, 0.58),
 			"ambiance": Color(0.45, 0.12, 0.1),
 			"coureurs": 0.3,
-			"monstres": {"zombie": 0.35, "cadavre": 0.15, "cracheur": 0.25, "colosse": 0.25},
+			"monstres": {"zombie": 0.3, "cadavre": 0.1, "cracheur": 0.25, "colosse": 0.25, "chien": 0.1},
 			"depart": Vector3(0, 0, -1.5),
 			"zones": {
 				"A": {"nom": "Seuil", "r": [-3, -6, 3, 0], "h": 3.5, "style": "salle", "deco": "", "zombies": 0},
@@ -177,7 +177,7 @@ static func niveaux() -> Array:
 			"teinte": Color(0.85, 0.9, 0.82),
 			"ambiance": Color(0.55, 0.62, 0.62),
 			"coureurs": 0.35,
-			"monstres": {"zombie": 0.45, "cadavre": 0.15, "cracheur": 0.2, "colosse": 0.2},
+			"monstres": {"zombie": 0.35, "cadavre": 0.15, "cracheur": 0.15, "colosse": 0.15, "chien": 0.2},
 			"depart": Vector3(0, 0, -1.5),
 			"zones": {
 				"A": {"nom": "Sortie du souterrain", "r": [-4, -8, 4, 0], "h": 4.0, "style": "ruines", "deco": "", "zombies": 0},
@@ -191,7 +191,7 @@ static func niveaux() -> Array:
 				"G": {"nom": "Cimetière", "r": [26, -96, 50, -64], "h": 3.2, "style": "ruines", "deco": "tombes", "zombies": 9,
 					"monstres": {"cadavre": 0.55, "zombie": 0.3, "cracheur": 0.15}},
 				"H": {"nom": "Village abandonné", "r": [22, -132, 54, -96], "h": 4.0, "style": "ruines", "deco": "maisons", "zombies": 9,
-					"monstres": {"zombie": 0.45, "cracheur": 0.25, "colosse": 0.15, "cadavre": 0.15}},
+					"monstres": {"chien": 0.4, "zombie": 0.3, "cracheur": 0.15, "colosse": 0.15}},
 				"I": {"nom": "Tour en ruine", "r": [32, -148, 48, -132], "h": 9.0, "style": "ruines", "deco": "blocs", "zombies": 5,
 					"monstres": {"colosse": 0.5, "cracheur": 0.3, "zombie": 0.2}},
 			},

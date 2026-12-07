@@ -60,8 +60,8 @@ class WeakPoint extends StaticBody3D:
 	var hp := 0
 	var mesh: MeshInstance3D
 
-	func hit(pos: Vector3, dir: Vector3) -> void:
-		boss._hit_weak(self, pos, dir)
+	func hit(pos: Vector3, dir: Vector3, power: int = 1) -> void:
+		boss._hit_weak(self, pos, dir, power)
 
 
 static func _init_shared() -> void:
@@ -385,7 +385,7 @@ func _summon() -> void:
 
 
 ## Tir sur le corps : rien (phase 1 et 2), juste un indice.
-func hit(pos: Vector3, dir: Vector3) -> void:
+func hit(pos: Vector3, dir: Vector3, _power: int = 1) -> void:
 	if dead:
 		return
 	Gore.impact(pos, -dir)
@@ -395,12 +395,12 @@ func hit(pos: Vector3, dir: Vector3) -> void:
 		donjon.player.message("Sa peau est trop dure !\n" + ("Visez la tête !" if phase >= 2 else "Visez les pustules lumineuses."), 2.5)
 
 
-func _hit_weak(w: WeakPoint, pos: Vector3, dir: Vector3) -> void:
+func _hit_weak(w: WeakPoint, pos: Vector3, dir: Vector3, power: int = 1) -> void:
 	if dead or w.hp <= 0:
 		return
 	Gore.blood(pos, dir, true)
 	Sons.play(&"chair", pos, 2.0, 0.1)
-	w.hp -= 1
+	w.hp -= power
 	if w == _head:
 		if w.hp <= 0:
 			_die()

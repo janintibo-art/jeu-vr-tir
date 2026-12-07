@@ -133,6 +133,19 @@ def make_sfx():
         grit = band(noise(d), 800 + 200 * i, 6000) * env(t, 0.004, 0.05) * 0.5
         save(f"pas_{i + 1}", fade(heel + grit), 0.5)
 
+    # Hache qui fend l'air : souffle qui monte puis retombe.
+    t = t_axis(0.45)
+    swish = band(noise(0.45), 500, 4000) * np.sin(np.pi * np.clip(t / 0.3, 0, 1)) ** 2
+    swish += band(noise(0.45), 150, 600) * np.sin(np.pi * np.clip(t / 0.3, 0, 1)) ** 3 * 0.6
+    save("hache", fade(swish), 0.6)
+
+    # Chien zombie : grognement aigu et baveux (2 variantes).
+    for i, (d, f0) in enumerate(((0.9, 190), (1.3, 160))):
+        snarl = growl_voice(d, f0, 0.9, 40 + i)
+        t = t_axis(d)
+        drool = band(noise(d), 1500, 6000) * env(t, 0.02, d * 0.4) * 0.25
+        save(f"chien_{i + 1}", fade(snarl + drool, 0.02, 0.15), 0.8)
+
     # Néon qui grésille (boucle parfaite de 2 s : 100 Hz x 200 cycles).
     t = t_axis(2.0)
     hum = sum(np.sin(2 * np.pi * 100 * k * t) / k for k in range(1, 8))

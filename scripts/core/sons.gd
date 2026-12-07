@@ -22,6 +22,8 @@ const LIBRARY := {
 	&"mort": ["mort"],
 	&"coup": ["coup"],
 	&"pas": ["pas_1", "pas_2", "pas_3", "pas_4"],
+	&"hache": ["hache"],
+	&"chien": ["chien_1", "chien_2"],
 }
 
 var neon_stream: AudioStream
