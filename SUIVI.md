@@ -476,3 +476,13 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Confort VR : le joueur reste droit (seul le wagon penche), suit les virages du wagon en gardant son regard, vignette (bords de la vue assombris) selon la vitesse de virage et les changements de vitesse.
 - Player.rail : on ne marche pas, on vise et on tire (le bench tire tout seul).
 - Testé : trajet complet en bench, sans erreur (109 monstres vaincus sur 186), photos de chaque décor.
+
+## v24 (2026-12-07) : un vrai grand huit (demande de Tibo : « c'est plat »)
+
+- Nouveau tracé (Grand8.SCENES), 2 km, environ 3 min 26 s : 6 montées à la chaîne (nouveau morceau "chaine" : pente constante, 3,5 m/s, clac clac de la chaîne, chaîne visible entre les rails), suivies chacune d'une grosse chute (-26 à -36 m, jusqu'à 60° au plus raide), bosses à la suite, spirales qui descendent (gouffre -180°, gorge rouge 160°), virages serrés (rayon 10 à 16 m) pris à pleine vitesse. Nouveau décor "la grotte" (étroite, noire, sans lampe, stalactites) juste après la dernière chute de la forêt : entrée dans une falaise d'un coup, et le noir tombe très vite.
+- Vitesse physique : l'énergie se garde (on accélère en descendant, on ralentit en montant, gravité utile 8,3 m/s²), frottement vers la vitesse de croisière sur le plat, relance douce si trop lent, freins avant les chaînes et à l'arrivée. Maxi 24 m/s (86 km/h). Le wagon avance selon la longueur réelle des segments en pente.
+- Le wagon se couche dans les virages (selon la vitesse) et penche dans les pentes ; le joueur reste droit (confort VR), vignette selon les virages et l'accélération réelle.
+- Objets qui frôlent la tête (Grand8._near_miss) : poutres de mine, gros tuyaux (asile, labo), roches qui pendent (grotte), pendus juste à côté du wagon (enfer). Le bas reste à 2,5 m au-dessus du rail (tête vers 2 m) : rien ne traverse la tête. Plus serrés là où ça va vite.
+- Décors ouverts (forêt, gouffre, champ "ouvert") : sol plat sous le point le plus bas, rail sur pylônes (métal dehors, bois dans le gouffre). Les monstres de la forêt apparaissent en bas, sur l'herbe, quand le rail est en l'air ; pas de monstre dans les pentes trop raides.
+- Options de test : --rail_depart=M (partir à M mètres), --rail_fige (wagon immobile, sans monstres, pour les photos). En bench : vitesse maxi, altitudes, et tronçons qui se croisent.
+- Testé : trajet complet en bench, sans erreur (80 monstres vaincus sur 192), photos du haut des chutes, spirale du gouffre, pylônes de la forêt, bouche de la grotte, poutres, pendus.
