@@ -283,6 +283,20 @@ func _physics_process(delta: float) -> void:
 		var to: Vector3 = (guide.call(global_position) as Vector3) - global_position
 		to.y = 0.0
 		move = to.normalized() * SPEED if to.length() > 0.3 else Vector3.ZERO
+		# Face au boss : on garde ses distances pour viser ses points faibles.
+		var b := Boss.current
+		if b and not b.dead:
+			var away := global_position - b.global_position
+			away.y = 0.0
+			if away.length() < 7.0:
+				var dir := away.normalized()
+				# Ne pas sortir de l'arène : on tourne autour de lui.
+				if b.donjon.zone_index_at(global_position + dir * 1.5) != b.zone:
+					dir = dir.cross(Vector3.UP)
+					if b.donjon.zone_index_at(global_position + dir * 1.5) != b.zone:
+						dir = -dir
+				move = dir * SPEED
+				to = -away
 		if move != Vector3.ZERO:
 			rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), 4.0 * delta)
 	velocity.x = move.x
@@ -338,7 +352,7 @@ func _snap_turn(x: float) -> void:
 ## Mode test automatique : vise le zombie le plus proche et tire.
 func _bench_aim(delta: float) -> void:
 	var best: Zombie = null
-	var best_d := 14.0
+	var best_d := 22.0
 	var space := get_world_3d().direct_space_state
 	for z in Zombie.active:
 		var d := z.global_position.distance_to(global_position)
@@ -349,10 +363,26 @@ func _bench_aim(delta: float) -> void:
 		if space.intersect_ray(q).is_empty():
 			best_d = d
 			best = z
+	var target := Vector3.ZERO
+	var has_target := false
 	if best:
-		var target := best.global_position + Vector3(0, 1.3, 0)
+		target = best.global_position + Vector3(0, 1.3, 0)
+		has_target = true
+	# Le boss : on vise son point faible, sauf si un zombie est tout près.
+	var b := Boss.current
+	if b and not b.dead and (best == null or best_d > 5.0):
+		var ap := b.aim_point()
+		if ap.distance_to(head.global_position) < 25.0:
+			var qb := PhysicsRayQueryParameters3D.create(head.global_position, ap, 1)
+			if space.intersect_ray(qb).is_empty():
+				target = ap
+				has_target = true
+	if has_target:
 		var look := head.global_transform.looking_at(target, Vector3.UP)
 		head.global_transform = head.global_transform.interpolate_with(look, 8.0 * delta)
+		# Le pistolet est décalé sous la caméra : on le pointe lui aussi sur la cible.
+		if gun.global_position.distance_to(target) > 0.5:
+			gun.look_at(target, Vector3.UP)
 		_bench_fire_t -= delta
 		if _bench_fire_t <= 0.0:
 			_bench_fire_t = 0.3

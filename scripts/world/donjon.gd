@@ -57,7 +57,9 @@ var _waiting_start := false
 var _locked_msg_t := 0.0
 var _log_t := 0.0
 var enigmes: Enigmes
-var _zone_time := 0.0        # temps passé dans la zone actuelle
+var _zone_time := 0.0
+var _boss: Boss
+var _boss_state := {}       # phase et points de vie du boss, gardés entre deux chargements        # temps passé dans la zone actuelle
 var _check_t := 0.0
 
 # Ressources partagées par toutes les salles.
@@ -141,6 +143,7 @@ static func _init_shared() -> void:
 ## première salle soit construite.
 func start_level(index: int) -> void:
 	_unload_all()
+	_boss_state = {}
 	level = clampi(index, 0, _levels.size() - 1)
 	_lv = _levels[level]
 	_origin = Vector3(LEVEL_SPACING * level, 0, 0)
@@ -176,7 +179,7 @@ func _load_level() -> void:
 			"x0": float(r[0]), "z0": float(r[1]), "x1": float(r[2]), "z1": float(r[3]),
 			"h": float(d["h"]), "style": d["style"], "deco": d["deco"],
 			"vivants": int(d["zombies"]), "max": int(d["zombies"]),
-			"doors": [], "monstres": d.get("monstres", {}),
+			"doors": [], "monstres": d.get("monstres", {}), "boss": d.get("boss", []),
 		})
 	for p: Array in _lv["portes"]:
 		var a: int = ids[p[0]]
@@ -573,7 +576,7 @@ func _update_doors(delta: float) -> void:
 func _update_exit(delta: float) -> void:
 	if _exit_node == null or not is_instance_valid(_exit_node):
 		return
-	var open := true
+	var open := not _boss_alive()
 	for zi: int in _exit["vider"]:
 		if int(_zones[zi]["vivants"]) > 0:
 			open = false
@@ -595,14 +598,21 @@ func _update_exit(delta: float) -> void:
 			player.message("Sortie scellée : tuez tous les monstres.", 3.0)
 
 
+func _boss_alive() -> bool:
+	for zn: Dictionary in _zones:
+		if not (zn["boss"] as Array).is_empty():
+			return not _boss_state.get("mort", false)
+	return false
+
+
 func _next_level() -> void:
 	_busy = true
 	player.frozen = true
 	await player.fade(1.0, 0.8)
 	var last := level >= _levels.size() - 1
 	if last:
-		print("[Donjon] Fin du donjon ! (le boss arrivera à l'étape 8)")
-		player.message("Le donjon est vaincu...\npour l'instant. Le boss arrive bientôt.", 5.0)
+		print("[Donjon] Fin du donjon : le Gardien est vaincu !")
+		player.message("Le Gardien est mort.\nTu as vaincu le donjon !", 5.0)
 		await get_tree().create_timer(5.0).timeout
 	start_level(0 if last else level + 1)
 	_busy = false
@@ -913,6 +923,9 @@ func _spawn_enemies(zi: int, serial: int, data: Dictionary) -> void:
 	for z in Zombie.active:
 		if z.get_meta("zone", -1) == zi and z.get_meta("level", -1) == level:
 			want -= 1
+	var bp: Array = _zones[zi]["boss"]
+	if not bp.is_empty() and _boss == null and not _boss_state.get("mort", false):
+		_boss = Boss.spawn(self, zi, _origin + Vector3(float(bp[0]), 0.05, float(bp[1])), _boss_state)
 	var spots: Array[Vector3] = data["spawns"]
 	for i in mini(want, spots.size()):
 		_spawn_one(zi, _origin + spots[i], _kind_for(zi, i))
@@ -922,7 +935,7 @@ func _on_zombie_killed(z: Zombie) -> void:
 	if z.get_meta("level", -1) != level:
 		return
 	var zi: int = z.get_meta("zone", -1)
-	if zi >= 0:
+	if zi >= 0:     # -2 = appelé par le boss : ne compte pas
 		_zones[zi]["vivants"] = maxi(0, int(_zones[zi]["vivants"]) - 1)
 
 
@@ -944,6 +957,10 @@ func _unload_zone(zi: int) -> void:
 	if _exit_node and _exit_node.get_parent() == root:
 		_exit_node = null
 	enigmes.unload_zone(zi)
+	if _boss and _boss.zone == zi:
+		_boss.save_state()
+		_boss.queue_free()
+		_boss = null
 	# Les portes que plus aucune zone chargée ne touche disparaissent aussi.
 	for di: int in _zones[zi]["doors"]:
 		var d: Dictionary = _doors[di]
@@ -964,6 +981,9 @@ func _unload_all() -> void:
 			d["node"] = null
 	_lights.clear()
 	_exit_node = null
+	if _boss:
+		_boss.queue_free()
+		_boss = null
 	_cz = -1
 
 

@@ -357,6 +357,10 @@ func think() -> void:
 		return
 	if kind == "cracheur":
 		_sees = _dist < SPIT_MAX and guide.call("can_see", global_position, tp, SPIT_MAX)
+		if _sees:
+			# Vraie ligne de vue (un pilier peut nous cacher) : sinon il s'approche.
+			var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 1.5, 0), tp + Vector3(0, 1.3, 0), 1)
+			_sees = get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 	# Dans le donjon : on passe par les portes.
 	_can_reach = _dist < 3.0 and guide.call("can_see", global_position, tp, 3.0)
 	var goal: Vector3 = guide.call("waypoint", global_position, tp)

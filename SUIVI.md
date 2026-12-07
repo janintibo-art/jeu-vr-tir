@@ -223,7 +223,7 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 7. ✱ **Monstres variés** (v10 : faux cadavre, cracheur, colosse ; rampant à faire), nouveaux à chaque niveau : rampant rapide, colosse
    lent et résistant, cracheur à distance, faux cadavre qui se relève.
    Vrais modèles 3D animés, avec des versions simplifiées (LOD) au loin.
-8. ⬜ **Boss final** : arène dédiée, plusieurs phases, points faibles à viser.
+8. ✱ **Boss final** (v11 : le Gardien) : arène dédiée, plusieurs phases, points faibles à viser.
 9. ⬜ Sons (grognements, tirs, ambiance), munitions et rechargement à deux
    mains, menu, sauvegarde entre les niveaux.
 10. ⬜ Optimisation finale Quest 3 et `.apk` / `.exe` de sortie.
@@ -317,6 +317,23 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
   « Zombie Crawl ») : à télécharger par Tibo comme les autres, puis à cuire.
 - Testé dans le cloud : les 3 niveaux traversés 2 fois sans erreur, photos
   des 4 sortes vérifiées.
+
+### 2026-12-07 — Boss final : le Gardien (v11)
+- `scripts/enemies/boss.gd` : un géant (3,1 fois la taille d'un zombie) fait
+  avec le même modèle et les mêmes animations. Il attend au fond de l'arène du
+  niveau 3 et rugit quand on entre.
+- **Phase 1** : le corps ne craint rien. 3 pustules jaunes (poitrine, deux
+  avant-bras) suivent ses os : 5 PV chacune, il faut les crever.
+- **Phase 2** (pustules crevées) : il devient rouge, court, crache des volées
+  de 3 boules d'acide quand on est loin, appelle 2 zombies toutes les 14 s.
+  Sa tête s'ouvre : c'est le seul point faible (20 PV).
+- Partout : coup au sol à moins de 3,2 m (20 PV au joueur). Barre de vie
+  « LE GARDIEN » au-dessus de lui.
+- La sortie du donjon ne s'ouvre qu'à sa mort (et celle de ses gardes). Son
+  état est gardé si la salle est déchargée.
+- Mode test : le joueur vise les pustules puis la tête, garde ses distances
+  sans sortir de l'arène. Testé dans le cloud : boss tué 3 fois sur 3, aucune
+  erreur.
 
 ## Points d'attention
 

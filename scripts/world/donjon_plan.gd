@@ -16,6 +16,7 @@ class_name DonjonPlan
 ##   deco     "", "caisses", "cercueils", "chaines" (objets le long des murs)
 ##   zombies  nombre de monstres qui y dorment
 ##   monstres (facultatif) proportions de sortes de monstres pour cette zone
+##   boss     (facultatif) [x, z] : le Gardien attend ici (voir boss.gd)
 ##
 ## Champs d'un niveau :
 ##   monstres proportions des sortes de monstres (voir Zombie.KINDS) :
@@ -135,7 +136,7 @@ static func niveaux() -> Array:
 				"F": {"nom": "Couloir de l'antichambre", "r": [-22, -47.5, -10, -44.5], "h": 3.2, "style": "couloir", "deco": "", "zombies": 1},
 				"G": {"nom": "Antichambre", "r": [-30, -60, -22, -38], "h": 5.0, "style": "salle", "deco": "caisses", "zombies": 4},
 				"H": {"nom": "Dernier couloir", "r": [-27.5, -72, -24.5, -60], "h": 3.2, "style": "couloir", "deco": "", "zombies": 0},
-				"I": {"nom": "Arène du boss", "r": [-40, -100, -12, -72], "h": 9.0, "style": "arene", "deco": "chaines", "zombies": 6,
+				"I": {"nom": "Arène du boss", "r": [-40, -100, -12, -72], "h": 9.0, "style": "arene", "deco": "chaines", "zombies": 3, "boss": [-26, -88],
 					"monstres": {"colosse": 0.5, "cracheur": 0.3, "zombie": 0.2}},
 			},
 			"portes": [
@@ -151,7 +152,7 @@ static func niveaux() -> Array:
 					"indice": "Fermée à clé. Elle doit être dans cette salle."}],
 				["H", "I", -26, -72],
 			],
-			# Le boss viendra ici (étape 8). Pour l'instant : vider l'arène.
+			# La sortie s'ouvre quand le Gardien (le boss) et ses gardes sont morts.
 			"sortie": {"zone": "I", "x": -26, "z": -96, "vider": ["I"]},
 			"enigmes": [
 				{"type": "fresque", "id": "fr1", "zone": "C", "x": -6, "z": -21, "de": "sym1",
