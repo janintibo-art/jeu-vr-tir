@@ -71,7 +71,10 @@ jeu_vr_tir/
     core/perf.gd           mesure la fluidité, règle le budget, journal CSV
     core/stream_loader.gd  chargement en threads + file de construction
     core/pool.gd           réserve d'objets réutilisables
-    world/chunk_streamer.gd  couloir construit en flux
+    world/donjon_plan.gd     plan du donjon écrit à la main (3 niveaux)
+    world/donjon.gd          donjon : chargement des salles, portes, sortie
+    world/donjon_builder.gd  calcul d'une salle dans un thread (maillage, objets)
+    world/chunk_streamer.gd  ancien couloir sans fin (option --couloir)
     core/sons.gd           sons 3D (réserve de voix) et musique
     world/kit.gd           matériaux et formes partagés
     world/gore.gd          sang, flaques, impacts
@@ -208,7 +211,7 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
    visible (points de visée), mesure de perf CPU/GPU juste même avec V-Sync.
 4. ⬜ Test dans le casque via Quest Link (`4_vr.bat`), puis premier `.apk`
    installé sur le Quest 3.
-5. ⬜ **Le donjon** : salles reliées par des couloirs et des portes, plan fixe
+5. ✱ **Le donjon** (v8, à valider sur le PC) : salles reliées par des couloirs et des portes, plan fixe
    écrit à la main (3 niveaux). Chaque salle se charge quand on approche de
    sa porte et se décharge derrière nous ; les portes cachent ce qui suit
    (occlusion gratuite).
@@ -232,6 +235,37 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
   préparation du rendu ; GPU : temps de rendu) au lieu du temps d'image.
 - Projet et construction GitHub passés en Godot 4.7.2 (version du PC).
 - Dossier de test sur le PC : `Bureau\Jeu_VR_Tir_controle` (.bat numérotés).
+
+### 2026-12-04 — Le donjon (v8)
+- Plan fixe écrit à la main (`donjon_plan.gd`) : 3 niveaux, 29 salles et couloirs,
+  27 portes. Niveau 1 « les caves » (8 zones), niveau 2 « les catacombes »
+  (12 zones, deux chemins qui se rejoignent dans la grande nef), niveau 3
+  « le sanctuaire » (9 zones, finit dans l'arène du futur boss).
+- Chargement : seule la zone du joueur existe, plus celle derrière une porte
+  dont il approche (< 9 m). La porte ne s'ouvre (< 3,2 m) que quand la salle
+  derrière est construite. Une salle derrière une porte fermée, à plus de
+  13 m, est détruite (ses zombies vivants y reviendront).
+- CPU : le plan d'une salle est calculé dans un thread (`DonjonBuilder.plan`) :
+  sommets du sol/murs/plafond avec UV en mètres et tangentes, boîtes de
+  collision, piliers, objets, lampes, débris, sang, places des zombies.
+  Le thread principal construit en 9 petites tâches sous budget.
+- GPU : 1 salle = 1 maillage à 3 matériaux + 1 MultiMesh par sorte d'objet.
+  16 à 73 appels de dessin mesurés. Portes fermées = rien derrière.
+- Portes : cadre en métal, battant qui monte, voyant rouge (scellée) ou vert.
+  Une porte peut être scellée tant qu'une salle n'est pas nettoyée (« vider ») :
+  c'est le point d'accroche des futures énigmes (étape 6).
+- Sortie de niveau : trappe lumineuse rouge puis verte quand la salle est vide,
+  fondu au noir, niveau suivant. Après le niveau 3 : message puis retour au 1.
+- Zombies : ils dorment dans leur salle (animation repos) et se réveillent
+  quand ils nous voient, qu'on tire près d'eux ou qu'on les touche. Ils passent
+  par les portes (chemins calculés une fois par niveau), ouvrent une porte en
+  s'en approchant, contournent un pilier quand ils sont coincés. Plus de
+  coureurs à chaque niveau (10 %, 20 %, 30 %).
+- Correction : un tir à bout portant (canon dans le zombie) ne touchait rien.
+- Mode test `--bench` : le joueur suit le chemin vers la sortie et ne tire
+  que sur les zombies qu'il voit. Testé dans le cloud : les 3 niveaux
+  traversés en ~3 min, aucune erreur.
+- Nouvelles options : `--niveau=N`, `--duree=S`, `--photos=N`, `--couloir`.
 
 ## Points d'attention
 

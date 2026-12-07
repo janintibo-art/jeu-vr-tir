@@ -13,12 +13,14 @@ extends Node
 var _free := {}       # nom -> Array[Node]
 var _factory := {}    # nom -> Callable qui fabrique un Node
 var _created := {}    # nom -> nombre créé au total
+var _all := {}        # nom -> Array de tous les objets créés
 
 
 func register(kind: StringName, factory: Callable, prewarm: int) -> void:
 	_factory[kind] = factory
 	_free[kind] = []
 	_created[kind] = 0
+	_all[kind] = []
 	for i in prewarm:
 		Streamer.queue_build(_prewarm_one.bind(kind), -10)
 
@@ -48,6 +50,15 @@ func release(n: Node) -> void:
 	(_free[n.get_meta("pool_kind")] as Array).append(n)
 
 
+## Les objets de cette sorte actuellement sortis de la réserve.
+func all_active(kind: StringName) -> Array:
+	var out := []
+	for n: Node in _all.get(kind, []):
+		if n.get_meta("pool_active", false):
+			out.append(n)
+	return out
+
+
 func free_count(kind: StringName) -> int:
 	return (_free[kind] as Array).size()
 
@@ -62,6 +73,7 @@ func _make(kind: StringName) -> Node:
 	var n: Node = (_factory[kind] as Callable).call()
 	n.set_meta("pool_kind", kind)
 	add_child(n)
+	(_all[kind] as Array).append(n)
 	_created[kind] = int(_created[kind]) + 1
 	return n
 

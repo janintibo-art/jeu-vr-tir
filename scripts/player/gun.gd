@@ -85,9 +85,12 @@ func fire() -> bool:
 	_model.position.z = 0.04
 
 	Sons.play(&"tir", muzzle.global_position, 0.0, 0.05)
+	Zombie.alert(muzzle.global_position, 14.0)
 	var from := muzzle.global_position
 	var dir := -muzzle.global_basis.z
 	var query := PhysicsRayQueryParameters3D.create(from, from + dir * RANGE, MASK)
+	# Tir à bout portant : le canon peut être DANS le zombie, il faut quand même le toucher.
+	query.hit_from_inside = true
 	if shooter:
 		var ex: Array[RID] = [shooter.get_rid()]
 		query.exclude = ex

@@ -31,6 +31,12 @@ var _hud: Label3D
 var _hud_t := 0.0
 var _bench_fire_t := 0.0
 var _step_dist := 0.0
+var _fade_mat: StandardMaterial3D
+var _fade: MeshInstance3D
+var _msg: Label3D
+var _msg_t := 0.0
+## Mode test : renvoie le point où aller (fourni par le donjon).
+var guide := Callable()
 
 
 func setup(is_vr: bool, is_bench: bool) -> void:
@@ -122,6 +128,53 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 	_hurt.visible = false
 	head.add_child(_hurt)
 
+	# Fondu au noir (changement de niveau).
+	_fade_mat = StandardMaterial3D.new()
+	_fade_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_fade_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_fade_mat.no_depth_test = true
+	_fade_mat.render_priority = 11
+	_fade_mat.albedo_color = Color(0, 0, 0, 0)
+	var fq := QuadMesh.new()
+	fq.size = Vector2(1.0, 1.0)
+	fq.material = _fade_mat
+	_fade = MeshInstance3D.new()
+	_fade.mesh = fq
+	_fade.position = Vector3(0, 0, -0.11)
+	_fade.visible = false
+	head.add_child(_fade)
+
+	# Messages (nom du niveau, porte scellée...), flottant devant les yeux.
+	_msg = Label3D.new()
+	_msg.font_size = 48
+	_msg.outline_size = 12
+	_msg.pixel_size = 0.0011
+	_msg.no_depth_test = true
+	_msg.render_priority = 12
+	_msg.outline_render_priority = 11
+	_msg.modulate = Color(0.95, 0.85, 0.75, 0.0)
+	_msg.outline_modulate = Color(0, 0, 0, 0.0)
+	_msg.position = Vector3(0, 0.08, -1.0)
+	_msg.visible = false
+	head.add_child(_msg)
+
+
+## Affiche un message quelques secondes.
+func message(text: String, seconds: float) -> void:
+	_msg.text = text
+	_msg_t = seconds
+	_msg.visible = true
+	print("[Message] ", text.replace("\n", " "))
+
+
+## Fondu vers le noir (to = 1) ou depuis le noir (to = 0).
+func fade(to: float, seconds: float) -> void:
+	_fade.visible = true
+	var tw := create_tween()
+	tw.tween_property(_fade_mat, "albedo_color:a", to, seconds)
+	await tw.finished
+	_fade.visible = to > 0.0
+
 
 func hurt(dmg: int) -> void:
 	hp -= dmg
@@ -177,6 +230,13 @@ func _process(delta: float) -> void:
 		_hurt_mat.albedo_color.a = clampf(_hurt_t, 0.0, 0.5)
 		if _hurt_t <= 0.0:
 			_hurt.visible = false
+	if _msg_t > 0.0:
+		_msg_t -= delta
+		var a := clampf(_msg_t / 0.6, 0.0, 1.0)
+		_msg.modulate.a = a
+		_msg.outline_modulate.a = a
+		if _msg_t <= 0.0:
+			_msg.visible = false
 	_hud_t -= delta
 	if _hud_t <= 0.0:
 		_hud_t = 0.5
@@ -210,6 +270,13 @@ func _physics_process(delta: float) -> void:
 	right.y = 0.0
 	right = right.normalized()
 	var move := (fwd * wish.y + right * wish.x).limit_length(1.0) * SPEED
+	if bench and guide.is_valid():
+		# Mode test dans le donjon : on suit le chemin vers la sortie.
+		var to: Vector3 = (guide.call(global_position) as Vector3) - global_position
+		to.y = 0.0
+		move = to.normalized() * SPEED if to.length() > 0.3 else Vector3.ZERO
+		if move != Vector3.ZERO:
+			rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), 4.0 * delta)
 	velocity.x = move.x
 	velocity.z = move.z
 	velocity.y = -0.1 if is_on_floor() else velocity.y - GRAVITY * delta
@@ -250,9 +317,14 @@ func _snap_turn(x: float) -> void:
 func _bench_aim(delta: float) -> void:
 	var best: Zombie = null
 	var best_d := 14.0
+	var space := get_world_3d().direct_space_state
 	for z in Zombie.active:
 		var d := z.global_position.distance_to(global_position)
-		if d < best_d:
+		if d >= best_d or not z.awake:
+			continue
+		# Seulement s'il est en vue (pas derrière un mur ou une porte fermée).
+		var q := PhysicsRayQueryParameters3D.create(head.global_position, z.global_position + Vector3(0, 1.3, 0), 1)
+		if space.intersect_ray(q).is_empty():
 			best_d = d
 			best = z
 	if best:

@@ -5,6 +5,10 @@ extends Node3D
 ##   --capture        joue tout seul et prend 4 photos (une toutes les 7 s), puis quitte
 ##   --bench          test automatique de 40 s : avance, vise, tire, mesure, quitte
 ##   --dossier=CHEMIN range les photos dans ce dossier (sinon user://captures)
+##   --niveau=N       commence au niveau N du donjon (1, 2 ou 3)
+##   --duree=S        durée du test --bench en secondes (40 par défaut)
+##   --photos=N       nombre de photos en mode --capture (4 par défaut)
+##   --couloir        ancien couloir sans fin du prototype (au lieu du donjon)
 ## Exemple : Godot.exe --path . -- --capture --dossier=C:\photos
 
 const THINK_PER_TICK := 4    # nombre de zombies qui "réfléchissent" par image physique
@@ -14,6 +18,8 @@ var bench := false
 var capture := false
 var player: Player
 var world: ChunkStreamer
+var donjon: Donjon
+var env: Environment
 var _think_i := 0
 var _photo_dir := "user://captures"
 var _photos_left := 4
@@ -23,9 +29,17 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	bench = args.has("--bench")
 	capture = args.has("--capture")
+	var start_level := 0
+	var bench_s := 40.0
 	for a in args:
 		if a.begins_with("--dossier="):
 			_photo_dir = a.trim_prefix("--dossier=").trim_prefix("\"").trim_suffix("\"")
+		elif a.begins_with("--niveau="):
+			start_level = a.trim_prefix("--niveau=").to_int() - 1
+		elif a.begins_with("--duree="):
+			bench_s = a.trim_prefix("--duree=").to_float()
+		elif a.begins_with("--photos="):
+			_photos_left = a.trim_prefix("--photos=").to_int()
 	Kit.init()
 	_setup_xr()
 	_setup_environment()
@@ -37,11 +51,20 @@ func _ready() -> void:
 	player.setup(vr, bench or capture)
 	player.global_position = Vector3(0, 0.05, -2.0)
 
-	world = ChunkStreamer.new()
-	world.name = "Monde"
-	add_child(world)
-	world.player = player
-	world.chunk_built.connect(_on_chunk_built)
+	if args.has("--couloir"):
+		world = ChunkStreamer.new()
+		world.name = "Monde"
+		add_child(world)
+		world.player = player
+		world.chunk_built.connect(_on_chunk_built)
+	else:
+		donjon = Donjon.new()
+		donjon.name = "Donjon"
+		add_child(donjon)
+		donjon.player = player
+		donjon.environment = env
+		player.guide = donjon.bench_goal
+		donjon.start_level(start_level)
 
 	if capture:
 		var t := Timer.new()
@@ -50,7 +73,7 @@ func _ready() -> void:
 		t.timeout.connect(_on_photo_timer)
 		add_child(t)
 	if bench:
-		get_tree().create_timer(40.0).timeout.connect(_end_bench)
+		get_tree().create_timer(bench_s).timeout.connect(_end_bench)
 
 
 func _setup_xr() -> void:
@@ -90,7 +113,7 @@ func _on_session_begun(xr: OpenXRInterface) -> void:
 
 
 func _setup_environment() -> void:
-	var env := Environment.new()
+	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.005, 0.004, 0.004)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -164,7 +187,10 @@ func _take_capture(quit_after: bool) -> void:
 
 
 func _end_bench() -> void:
-	print("[Bench] Terminé. Tâches de construction : %d | zombies actifs : %d"
-		% [Streamer.jobs_done_total, Zombie.active.size()])
+	var where := ""
+	if donjon:
+		where = " | niveau %d, zone « %s »" % [donjon.level + 1, donjon.zone_name_at(player.global_position)]
+	print("[Bench] Terminé. Tâches de construction : %d | zombies actifs : %d%s"
+		% [Streamer.jobs_done_total, Zombie.active.size(), where])
 	await _take_capture(false)
 	get_tree().quit()

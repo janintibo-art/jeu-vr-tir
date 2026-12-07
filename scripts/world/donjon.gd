@@ -1,0 +1,906 @@
+class_name Donjon
+extends Node3D
+## Le donjon : des salles et des couloirs reliés par des portes, d'après le
+## plan écrit à la main (donjon_plan.gd), sur 3 niveaux.
+##
+## Le CPU prépare, le GPU reçoit au compte-gouttes :
+##  - Seules la zone du joueur et celles dont il approche la porte existent.
+##    Quand on s'approche d'une porte (LOAD_DIST), la salle derrière est
+##    calculée puis construite ; la porte ne s'ouvre que quand elle est prête.
+##    Une salle laissée derrière une porte fermée est détruite (UNLOAD_DIST).
+##  - Le plan d'une salle est calculé dans un thread (WorkerThreadPool) :
+##    sommets du sol, des murs et du plafond (déjà avec UV et tangentes),
+##    boîtes de collision, piliers, objets, lampes, places des zombies,
+##    tableaux MultiMesh prêts à copier.
+##  - Le thread principal construit ensuite la salle en petites tâches
+##    (Streamer.queue_build), dans le budget de temps de chaque image.
+##  - Une salle entière = 1 maillage à 3 matériaux (3 appels de dessin),
+##    + 1 MultiMesh par sorte d'objet.
+##  - Les portes fermées cachent ce qui est derrière : rien à dessiner.
+
+signal level_started(index: int)
+
+const LOAD_DIST := 9.0       # à cette distance d'une porte, la salle derrière se prépare
+const UNLOAD_DIST := 13.0    # au-delà (porte fermée), la salle derrière est détruite
+const OPEN_DIST := 3.2       # la porte s'ouvre quand le joueur est à moins de 3,2 m
+const ZOMBIE_DOOR := 1.8     # un zombie réveillé ouvre aussi la porte
+const WAKE_DIST := 10.0
+const TILE := 2.5            # une tuile de texture = 2,5 m
+const WALL_T := 0.2          # épaisseur des boîtes de collision des murs
+const LEVEL_SPACING := 400.0 # chaque niveau est construit loin du précédent
+const EXIT_RADIUS := 1.4
+
+var player: Player
+var environment: Environment
+var level := 0
+
+var _levels: Array = DonjonPlan.niveaux()
+var _lv: Dictionary
+var _origin := Vector3.ZERO
+var _zones: Array = []       # voir _load_level
+var _doors: Array = []
+var _next_hop: Array = []    # [a][b] -> zone suivante sur le chemin de a vers b
+var _loaded := {}            # indice de zone -> Node3D
+var _serial := 0
+var _cz := -1                # zone du joueur
+var _lights: Array[OmniLight3D] = []
+var _time := 0.0
+var _mats := {}
+var _exit := {}
+var _exit_node: Node3D
+var _exit_mat: StandardMaterial3D
+var _exit_light: OmniLight3D
+var _exit_label: Label3D
+var _exit_open := false
+var _busy := false           # changement de niveau en cours
+var _waiting_start := false
+var _locked_msg_t := 0.0
+var _log_t := 0.0
+var _check_t := 0.0
+
+# Ressources partagées par toutes les salles.
+static var _door_panel: BoxMesh
+static var _door_post: BoxMesh
+static var _door_beam: BoxMesh
+static var _door_shape: BoxShape3D
+static var _mat_door: StandardMaterial3D
+static var _mat_red: StandardMaterial3D
+static var _mat_green: StandardMaterial3D
+static var _mesh_crate: BoxMesh
+static var _mesh_coffin: BoxMesh
+static var _mesh_chain: BoxMesh
+static var _mesh_pillar: BoxMesh
+
+
+func _ready() -> void:
+	Kit.init()
+	_init_shared()
+	Zombie.guide = self
+	Zombie.on_killed = _on_zombie_killed
+
+
+func _exit_tree() -> void:
+	if Zombie.guide == self:
+		Zombie.guide = null
+		Zombie.on_killed = Callable()
+
+
+static func _init_shared() -> void:
+	if _door_panel:
+		return
+	_mat_door = Kit.mat_pillar.duplicate() as StandardMaterial3D
+	_mat_door.albedo_color = Color(0.35, 0.3, 0.27)
+	_mat_door.metallic = 0.35
+	_mat_door.uv1_world_triplanar = true
+	_door_panel = BoxMesh.new()
+	_door_panel.size = Vector3(DonjonPlan.DOOR_W, DonjonPlan.DOOR_H, 0.14)
+	_door_panel.material = _mat_door
+	_door_post = BoxMesh.new()
+	_door_post.size = Vector3(0.25, DonjonPlan.DOOR_H + 0.25, 0.4)
+	_door_post.material = Kit.mat_metal
+	_door_beam = BoxMesh.new()
+	_door_beam.size = Vector3(DonjonPlan.DOOR_W + 0.5, 0.25, 0.4)
+	_door_beam.material = Kit.mat_metal
+	_door_shape = BoxShape3D.new()
+	_door_shape.size = _door_panel.size
+	_mat_red = StandardMaterial3D.new()
+	_mat_red.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_red.albedo_color = Color(1.0, 0.08, 0.04)
+	_mat_green = StandardMaterial3D.new()
+	_mat_green.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_green.albedo_color = Color(0.2, 1.0, 0.3)
+
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.16, 0.1, 0.07)
+	wood.albedo_texture = Kit.mat_skin.albedo_texture
+	wood.roughness = 0.85
+	_mesh_crate = BoxMesh.new()
+	_mesh_crate.size = Vector3(1.0, 1.0, 1.0)
+	_mesh_crate.material = wood
+	_mesh_coffin = BoxMesh.new()
+	_mesh_coffin.size = Vector3(0.8, 0.6, 2.1)
+	_mesh_coffin.material = _mat_door
+	_mesh_chain = BoxMesh.new()
+	_mesh_chain.size = Vector3(0.05, 1.0, 0.05)
+	_mesh_chain.material = Kit.mat_metal
+	_mesh_pillar = BoxMesh.new()
+	_mesh_pillar.size = Vector3(0.6, 1.0, 0.6)
+
+
+# =====================================================================
+#  Niveaux
+# =====================================================================
+
+## Lance un niveau (0, 1 ou 2). Le joueur reste figé jusqu'à ce que la
+## première salle soit construite.
+func start_level(index: int) -> void:
+	_unload_all()
+	level = clampi(index, 0, _levels.size() - 1)
+	_lv = _levels[level]
+	_origin = Vector3(LEVEL_SPACING * level, 0, 0)
+	_load_level()
+	_setup_level_materials()
+	Zombie.run_chance = float(_lv.get("coureurs", 0.15))
+	if environment:
+		environment.ambient_light_color = _lv.get("ambiance", Color(0.35, 0.22, 0.2))
+	var start: Vector3 = _origin + (_lv["depart"] as Vector3)
+	player.frozen = true
+	player.velocity = Vector3.ZERO
+	player.global_position = start + Vector3(0, 0.05, 0)
+	player.rotation = Vector3.ZERO
+	_cz = zone_index_at(player.global_position)
+	_waiting_start = true
+	_exit_open = false
+	print("[Donjon] %s : %d zones, %d portes." % [_lv["nom"], _zones.size(), _doors.size()])
+
+
+## Lit le plan du niveau : zones, portes, et pour chaque paire de zones,
+## la prochaine zone sur le chemin (pour guider zombies et mode test).
+func _load_level() -> void:
+	_zones.clear()
+	_doors.clear()
+	var ids := {}
+	var zdefs: Dictionary = _lv["zones"]
+	for id: String in zdefs:
+		var d: Dictionary = zdefs[id]
+		var r: Array = d["r"]
+		ids[id] = _zones.size()
+		_zones.append({
+			"id": id, "nom": d["nom"],
+			"x0": float(r[0]), "z0": float(r[1]), "x1": float(r[2]), "z1": float(r[3]),
+			"h": float(d["h"]), "style": d["style"], "deco": d["deco"],
+			"vivants": int(d["zombies"]), "max": int(d["zombies"]),
+			"doors": [],
+		})
+	for p: Array in _lv["portes"]:
+		var a: int = ids[p[0]]
+		var b: int = ids[p[1]]
+		var pos := Vector3(float(p[2]), 0, float(p[3]))
+		var door := {"a": a, "b": b, "pos": pos, "open": 0.0, "node": null,
+			"vider": [], "lamp": null}
+		if p.size() > 4:
+			for zid: String in p[4]:
+				(door["vider"] as Array).append(ids[zid])
+		# Le mur de la porte : le long de x (porte qui regarde vers z) ou le long de z.
+		var za: Dictionary = _zones[a]
+		door["along_x"] = absf(pos.z - za["z0"]) < 0.01 or absf(pos.z - za["z1"]) < 0.01
+		if not _on_edge(za, pos) or not _on_edge(_zones[b], pos):
+			push_error("[Donjon] Porte %s-%s pas sur le bord commun !" % [p[0], p[1]])
+		(za["doors"] as Array).append(_doors.size())
+		(_zones[b]["doors"] as Array).append(_doors.size())
+		_doors.append(door)
+	var ex: Dictionary = _lv["sortie"]
+	_exit = {"zone": ids[ex["zone"]], "pos": Vector3(float(ex["x"]), 0, float(ex["z"])), "vider": []}
+	for zid: String in ex["vider"]:
+		(_exit["vider"] as Array).append(ids[zid])
+	_compute_paths()
+
+
+static func _on_edge(z: Dictionary, p: Vector3) -> bool:
+	var e := 0.01
+	var in_x: bool = p.x >= z["x0"] - e and p.x <= z["x1"] + e
+	var in_z: bool = p.z >= z["z0"] - e and p.z <= z["z1"] + e
+	var on_x: bool = absf(p.x - z["x0"]) < e or absf(p.x - z["x1"]) < e
+	var on_z: bool = absf(p.z - z["z0"]) < e or absf(p.z - z["z1"]) < e
+	return (on_x and in_z) or (on_z and in_x)
+
+
+## Plus courts chemins entre zones (parcours en largeur depuis chaque zone).
+## Une dizaine de zones : calcul instantané, fait une fois par niveau.
+func _compute_paths() -> void:
+	var n := _zones.size()
+	_next_hop = []
+	for target in n:
+		var row: Array[int] = []
+		row.resize(n)
+		row.fill(-1)
+		# Parcours depuis la cible : row[z] = voisin de z qui rapproche de la cible.
+		var seen := {target: true}
+		var queue: Array[int] = [target]
+		while not queue.is_empty():
+			var cur: int = queue.pop_front()
+			for di: int in _zones[cur]["doors"]:
+				var nb := _other(di, cur)
+				if not seen.has(nb):
+					seen[nb] = true
+					row[nb] = cur
+					queue.append(nb)
+		_next_hop.append(row)
+
+
+func _other(door_i: int, zone_i: int) -> int:
+	var d: Dictionary = _doors[door_i]
+	return d["b"] if d["a"] == zone_i else d["a"]
+
+
+func _door_between(a: int, b: int) -> int:
+	for di: int in _zones[a]["doors"]:
+		if _other(di, a) == b:
+			return di
+	return -1
+
+
+## Matériaux du niveau : mêmes textures (donc mêmes shaders, rien à
+## recompiler), teinte différente. UV calculés en mètres dans le maillage.
+func _setup_level_materials() -> void:
+	var tint: Color = _lv.get("teinte", Color.WHITE)
+	_mats.clear()
+	for key: String in ["sol", "mur", "plafond"]:
+		var src: StandardMaterial3D = {"sol": Kit.mat_floor, "mur": Kit.mat_wall, "plafond": Kit.mat_ceiling}[key]
+		var m := src.duplicate() as StandardMaterial3D
+		m.uv1_scale = Vector3.ONE
+		m.albedo_color = src.albedo_color * tint
+		_mats[key] = m
+	var p := Kit.mat_pillar.duplicate() as StandardMaterial3D
+	p.uv1_world_triplanar = true
+	p.albedo_color = Kit.mat_pillar.albedo_color * tint
+	_mats["pilier"] = p
+
+
+# =====================================================================
+#  Où est-on ? (utilisé par le joueur, les zombies et le mode test)
+# =====================================================================
+
+func zone_index_at(world: Vector3) -> int:
+	var x := world.x - _origin.x
+	var z := world.z - _origin.z
+	for i in _zones.size():
+		var zn: Dictionary = _zones[i]
+		if x >= zn["x0"] and x < zn["x1"] and z >= zn["z0"] and z < zn["z1"]:
+			return i
+	return -1
+
+
+func zone_name_at(world: Vector3) -> String:
+	var i := zone_index_at(world)
+	return _zones[i]["nom"] if i >= 0 else "?"
+
+
+## Un zombie en "a" peut-il repérer le joueur en "b" ?
+## Même zone, ou zone voisine avec la porte ouverte.
+func can_see(a: Vector3, b: Vector3, max_dist: float = WAKE_DIST) -> bool:
+	if a.distance_squared_to(b) > max_dist * max_dist:
+		return false
+	var za := zone_index_at(a)
+	var zb := zone_index_at(b)
+	if za < 0 or zb < 0:
+		return false
+	if za == zb:
+		return true
+	var di := _door_between(za, zb)
+	return di >= 0 and float(_doors[di]["open"]) > 0.6
+
+
+## Point vers lequel marcher pour aller de "a" à "b" en passant par les portes.
+func waypoint(a: Vector3, b: Vector3) -> Vector3:
+	var za := zone_index_at(a)
+	var zb := zone_index_at(b)
+	if za < 0 or zb < 0 or za == zb:
+		return b
+	var nz: int = _next_hop[zb][za]
+	if nz < 0:
+		return b
+	var di := _door_between(za, nz)
+	if di < 0:
+		return b
+	var dp: Vector3 = _origin + (_doors[di]["pos"] as Vector3)
+	dp.y = a.y
+	var into := _into(di, nz)
+	var off := a - dp
+	var depth := off.dot(into)                 # < 0 : encore de notre côté
+	var lateral := (off - into * depth).length()
+	if depth < -0.3 and lateral > 0.45:
+		return dp - into * 1.0                 # d'abord se placer face à la porte
+	return dp + into * 1.6                     # puis la traverser
+
+
+## Direction qui entre dans la zone "zi" à travers la porte "di".
+func _into(di: int, zi: int) -> Vector3:
+	var d: Dictionary = _doors[di]
+	var zn: Dictionary = _zones[zi]
+	var p: Vector3 = d["pos"]
+	var c := Vector3((zn["x0"] + zn["x1"]) * 0.5, 0, (zn["z0"] + zn["z1"]) * 0.5)
+	if d["along_x"]:
+		return Vector3(0, 0, signf(c.z - p.z))
+	return Vector3(signf(c.x - p.x), 0, 0)
+
+
+## Pour le mode test : où le joueur doit aller (vers la sortie du niveau).
+func bench_goal(from: Vector3) -> Vector3:
+	return waypoint(from, _origin + (_exit["pos"] as Vector3))
+
+
+# =====================================================================
+#  Chaque image : quelles salles garder, portes, sortie
+# =====================================================================
+
+func _process(delta: float) -> void:
+	_flicker(delta)
+	if player == null or _lv.is_empty():
+		return
+	var pz := zone_index_at(player.global_position)
+	if pz >= 0 and pz != _cz:
+		_cz = pz
+		_on_enter_zone(pz)
+	if _cz < 0:
+		return
+	_stream_zones()
+	_update_doors(delta)
+	_update_exit(delta)
+	_check_t -= delta
+	if _check_t <= 0.0:
+		_check_t = 1.0
+		_check_zone_monsters()
+	if _waiting_start and _is_built(_cz) and not _busy:
+		_waiting_start = false
+		player.frozen = false
+		player.message(_lv["nom"], 4.0)
+		level_started.emit(level)
+		print("[Donjon] Première salle prête, le joueur peut bouger.")
+	if player.bench:
+		_log_t -= delta
+		if _log_t <= 0.0:
+			_log_t = 5.0
+			var lp := player.global_position - _origin
+			print("[Donjon] %.0f s | joueur dans « %s » (%.1f, %.1f) | zones chargées %d | zombies %d | PV %d"
+				% [Time.get_ticks_msec() / 1000.0, _zones[_cz]["nom"], lp.x, lp.z, _loaded.size(), Zombie.active.size(), player.hp])
+
+
+func _on_enter_zone(zi: int) -> void:
+	# Une zone à nettoyer (porte ou sortie verrouillée) : tous ses zombies se réveillent.
+	if _must_clear(zi):
+		for z in Zombie.active:
+			if z.get_meta("zone", -1) == zi:
+				z.wake()
+
+
+## Une fois par seconde, pour la zone du joueur :
+## - un zombie de cette zone parti ailleurs (et rangé quand cette autre zone a
+##   été détruite) revient à sa place ;
+## - dans une zone à nettoyer, tout le monde est réveillé.
+func _check_zone_monsters() -> void:
+	if not _is_built(_cz) or _busy:
+		return
+	var root: Node3D = _loaded[_cz]
+	var missing := int(_zones[_cz]["vivants"])
+	for z in Zombie.active:
+		if z.get_meta("zone", -1) == _cz and z.get_meta("level", -1) == level:
+			missing -= 1
+	if missing > 0 and root.has_meta("spawns"):
+		var spots: Array[Vector3] = root.get_meta("spawns")
+		for p in spots:
+			if missing <= 0:
+				break
+			var wp := _origin + p
+			if wp.distance_to(player.global_position) > 6.0:
+				_spawn_one(_cz, wp)
+				missing -= 1
+	if _must_clear(_cz):
+		for z in Zombie.active:
+			if z.get_meta("zone", -1) == _cz:
+				z.wake()
+
+
+func _spawn_one(zi: int, pos: Vector3) -> void:
+	var z := Pool.take(&"zombie") as Zombie
+	z.global_position = pos
+	z.rotation.y = randf() * TAU
+	z.set_meta("zone", zi)
+	z.set_meta("level", level)
+
+
+func _must_clear(zi: int) -> bool:
+	if (_exit["vider"] as Array).has(zi):
+		return true
+	for d: Dictionary in _doors:
+		if (d["vider"] as Array).has(zi):
+			return true
+	return false
+
+
+func _stream_zones() -> void:
+	var p := player.global_position
+	# 1. Ce qu'il faut : la zone du joueur + celles dont il approche la porte.
+	if not _loaded.has(_cz):
+		_request_zone(_cz, 100)
+	for di: int in _zones[_cz]["doors"]:
+		var nb := _other(di, _cz)
+		if _loaded.has(nb):
+			continue
+		if _door_dist(di, p) < LOAD_DIST:
+			_request_zone(nb, 80)
+	# 2. Ce qu'on peut détruire : derrière une porte fermée et loin, ou plus voisine.
+	for zi: int in _loaded.keys():
+		if zi == _cz:
+			continue
+		var di := _door_between(_cz, zi)
+		if di < 0:
+			if not _zone_has_open_door(zi):
+				_unload_zone(zi)
+		elif float(_doors[di]["open"]) <= 0.0 and _door_dist(di, p) > UNLOAD_DIST:
+			_unload_zone(zi)
+
+
+func _zone_has_open_door(zi: int) -> bool:
+	for di: int in _zones[zi]["doors"]:
+		if float(_doors[di]["open"]) > 0.0:
+			return true
+	return false
+
+
+func _door_dist(di: int, p: Vector3) -> float:
+	var dp: Vector3 = _origin + (_doors[di]["pos"] as Vector3)
+	return Vector2(p.x - dp.x, p.z - dp.z).length()
+
+
+func _is_built(zi: int) -> bool:
+	var root: Node3D = _loaded.get(zi)
+	return root != null and root.get_meta("built", false)
+
+
+func _door_locked(d: Dictionary) -> bool:
+	for zi: int in d["vider"]:
+		if int(_zones[zi]["vivants"]) > 0:
+			return true
+	return false
+
+
+func _update_doors(delta: float) -> void:
+	var p := player.global_position
+	for di in _doors.size():
+		var d: Dictionary = _doors[di]
+		var node: Node3D = d["node"]
+		if node == null:
+			continue
+		var locked := _door_locked(d)
+		var want := false
+		if not locked and _is_built(d["a"]) and _is_built(d["b"]):
+			var dp: Vector3 = _origin + (d["pos"] as Vector3)
+			want = _door_dist(di, p) < OPEN_DIST
+			if not want:
+				for z in Zombie.active:
+					if z.awake and Vector2(z.global_position.x - dp.x, z.global_position.z - dp.z).length() < ZOMBIE_DOOR:
+						want = true
+						break
+		var o: float = d["open"]
+		var target := 1.0 if want else 0.0
+		if o != target:
+			var before := o
+			o = move_toward(o, target, delta / 0.9)
+			d["open"] = o
+			var panel: Node3D = node.get_meta("panel")
+			panel.position.y = DonjonPlan.DOOR_H * 0.5 + o * (DonjonPlan.DOOR_H - 0.15)
+			if before == 0.0 or o == 0.0:
+				Sons.play(&"ricochet", _origin + (d["pos"] as Vector3) + Vector3(0, 2.4, 0), -14.0, 0.3)
+		# Voyant : rouge = verrouillée, vert = libre.
+		var lamp: MeshInstance3D = node.get_meta("lamp")
+		lamp.material_override = _mat_red if locked else _mat_green
+		if locked and _door_dist(di, p) < 2.5 and _locked_msg_t <= 0.0:
+			_locked_msg_t = 5.0
+			player.message("La porte est scellée.\nTuez tous les monstres de la salle.", 3.0)
+	_locked_msg_t -= delta
+
+
+func _update_exit(delta: float) -> void:
+	if _exit_node == null or not is_instance_valid(_exit_node):
+		return
+	var open := true
+	for zi: int in _exit["vider"]:
+		if int(_zones[zi]["vivants"]) > 0:
+			open = false
+	if open != _exit_open:
+		_exit_open = open
+		_exit_mat.albedo_color = Color(0.3, 1.0, 0.45) if open else Color(1.0, 0.1, 0.05)
+		_exit_light.light_color = _exit_mat.albedo_color
+		_exit_label.text = "SORTIE" if open else "SORTIE SCELLÉE"
+		if open:
+			player.message("La sortie est ouverte !", 3.0)
+	_exit_label.modulate.a = 0.6 + 0.4 * sin(_time * 3.0)
+	var ep: Vector3 = _origin + (_exit["pos"] as Vector3)
+	var dist := Vector2(player.global_position.x - ep.x, player.global_position.z - ep.z).length()
+	if dist < EXIT_RADIUS and not _busy:
+		if open:
+			_next_level()
+		elif _locked_msg_t <= 0.0:
+			_locked_msg_t = 5.0
+			player.message("Sortie scellée : tuez tous les monstres.", 3.0)
+
+
+func _next_level() -> void:
+	_busy = true
+	player.frozen = true
+	await player.fade(1.0, 0.8)
+	var last := level >= _levels.size() - 1
+	if last:
+		print("[Donjon] Fin du donjon ! (le boss arrivera à l'étape 8)")
+		player.message("Le donjon est vaincu...\npour l'instant. Le boss arrive bientôt.", 5.0)
+		await get_tree().create_timer(5.0).timeout
+	start_level(0 if last else level + 1)
+	_busy = false
+	await player.fade(0.0, 0.8)
+
+
+# =====================================================================
+#  Chargement d'une zone : calcul dans un thread, construction étalée
+# =====================================================================
+
+func _request_zone(zi: int, prio: int) -> void:
+	var root := Node3D.new()
+	root.name = "Zone_%s" % _zones[zi]["id"]
+	root.position = _origin
+	_serial += 1
+	root.set_meta("serial", _serial)
+	add_child(root)
+	_loaded[zi] = root
+	# Tout ce dont le thread a besoin, copié : il ne touche jamais à la scène.
+	var zn: Dictionary = _zones[zi]
+	var inp := {
+		"x0": zn["x0"], "z0": zn["z0"], "x1": zn["x1"], "z1": zn["z1"], "h": zn["h"],
+		"style": zn["style"], "deco": zn["deco"], "max": zn["max"],
+		"seed": hash(str(level) + zn["id"]),
+		"doors": [], "keep": [],
+	}
+	for di: int in zn["doors"]:
+		var d: Dictionary = _doors[di]
+		(inp["doors"] as Array).append({"pos": d["pos"], "along_x": d["along_x"]})
+		(inp["keep"] as Array).append(d["pos"])
+	if _exit["zone"] == zi:
+		(inp["keep"] as Array).append(_exit["pos"])
+		inp["exit"] = _exit["pos"]
+	if zi == zone_index_at(_origin + (_lv["depart"] as Vector3)):
+		(inp["keep"] as Array).append(_lv["depart"])
+	var data := {}
+	Streamer.run_in_thread(DonjonBuilder.plan.bind(inp, data), _on_planned.bind(zi, _serial, data, prio))
+
+
+func _root_for(zi: int, serial: int) -> Node3D:
+	var root: Node3D = _loaded.get(zi)
+	if root == null or root.get_meta("serial") != serial:
+		return null
+	return root
+
+
+func _on_planned(zi: int, serial: int, data: Dictionary, prio: int) -> void:
+	if _root_for(zi, serial) == null:
+		return
+	Streamer.queue_build(_build_shell.bind(zi, serial, data), prio + 6)
+	Streamer.queue_build(_build_collisions.bind(zi, serial, data), prio + 6)
+	Streamer.queue_build(_build_doors.bind(zi, serial), prio + 5)
+	Streamer.queue_build(_build_objects.bind(zi, serial, data), prio + 4)
+	Streamer.queue_build(_build_lamps.bind(zi, serial, data), prio + 3)
+	if data.has("exit"):
+		Streamer.queue_build(_build_exit.bind(zi, serial, data), prio + 3)
+	Streamer.queue_build(_build_scatter.bind(zi, serial, Kit.mesh_debris, data["debris"], data["debris_count"], 35.0), prio + 1)
+	Streamer.queue_build(_build_scatter.bind(zi, serial, Kit.mesh_stain, data["stains"], data["stains_count"], 25.0), prio + 1)
+	Streamer.queue_build(_mark_built.bind(zi, serial), prio)
+	# Les zombies en dernier : la réserve a eu le temps de se remplir.
+	Streamer.queue_build(_spawn_enemies.bind(zi, serial, data), prio - 200)
+
+
+## Sol, murs et plafond : un seul maillage, 3 surfaces (3 appels de dessin).
+func _build_shell(zi: int, serial: int, data: Dictionary) -> void:
+	var root := _root_for(zi, serial)
+	if root == null:
+		return
+	var mesh := ArrayMesh.new()
+	for key: String in ["sol", "mur", "plafond"]:
+		var arr: Array = data["surf_" + key]
+		if arr.is_empty():
+			continue
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _mats[key])
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	root.add_child(mi)
+
+
+func _build_collisions(zi: int, serial: int, data: Dictionary) -> void:
+	var root := _root_for(zi, serial)
+	if root == null:
+		return
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	root.add_child(body)
+	for box: Array in data["boxes"]:
+		var shape := BoxShape3D.new()
+		shape.size = box[1]
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		cs.position = box[0]
+		body.add_child(cs)
+
+
+func _build_doors(zi: int, serial: int) -> void:
+	if _root_for(zi, serial) == null:
+		return
+	for di: int in _zones[zi]["doors"]:
+		if _doors[di]["node"] == null:
+			_doors[di]["node"] = _make_door(di)
+
+
+## Une porte : cadre en métal, battant en pierre qui monte dans le plafond,
+## et un petit voyant (rouge = scellée, vert = libre).
+func _make_door(di: int) -> Node3D:
+	var d: Dictionary = _doors[di]
+	var node := Node3D.new()
+	node.name = "Porte_%d" % di
+	node.position = _origin + (d["pos"] as Vector3)
+	if not d["along_x"]:
+		node.rotation.y = PI * 0.5
+	add_child(node)
+	var hw := DonjonPlan.DOOR_W * 0.5
+	for x: float in [-hw - 0.125, hw + 0.125]:
+		var post := MeshInstance3D.new()
+		post.mesh = _door_post
+		post.position = Vector3(x, (DonjonPlan.DOOR_H + 0.25) * 0.5, 0)
+		node.add_child(post)
+	var beam := MeshInstance3D.new()
+	beam.mesh = _door_beam
+	beam.position = Vector3(0, DonjonPlan.DOOR_H + 0.125, 0)
+	node.add_child(beam)
+	var lamp := MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(0.12, 0.08, 0.45)
+	lamp.mesh = lm
+	lamp.position = Vector3(0, DonjonPlan.DOOR_H + 0.3, 0)
+	node.add_child(lamp)
+	node.set_meta("lamp", lamp)
+	# Le battant bouge : AnimatableBody3D pousse correctement ce qu'il touche.
+	var panel := AnimatableBody3D.new()
+	panel.collision_layer = 1
+	panel.collision_mask = 0
+	panel.sync_to_physics = false
+	panel.position = Vector3(0, DonjonPlan.DOOR_H * 0.5 + float(d["open"]) * (DonjonPlan.DOOR_H - 0.15), 0)
+	var pm := MeshInstance3D.new()
+	pm.mesh = _door_panel
+	panel.add_child(pm)
+	var cs := CollisionShape3D.new()
+	cs.shape = _door_shape
+	panel.add_child(cs)
+	node.add_child(panel)
+	node.set_meta("panel", panel)
+	return node
+
+
+func _build_objects(zi: int, serial: int, data: Dictionary) -> void:
+	var root := _root_for(zi, serial)
+	if root == null:
+		return
+	_multimesh(root, _mesh_pillar, data["pillars"], data["pillars_count"], 45.0, _mats["pilier"])
+	var deco_mesh: Mesh = null
+	match String(data["deco_kind"]):
+		"caisses": deco_mesh = _mesh_crate
+		"cercueils": deco_mesh = _mesh_coffin
+		"chaines": deco_mesh = _mesh_chain
+	if deco_mesh:
+		_multimesh(root, deco_mesh, data["deco"], data["deco_count"], 35.0, null)
+
+
+func _multimesh(root: Node3D, mesh: Mesh, buffer: PackedFloat32Array, count: int, view: float, mat: Material) -> void:
+	if count == 0:
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = count
+	mm.buffer = buffer
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.visibility_range_end = view
+	if mat:
+		mmi.material_override = mat
+	root.add_child(mmi)
+
+
+func _build_scatter(zi: int, serial: int, mesh: Mesh, buffer: PackedFloat32Array, count: int, view: float) -> void:
+	var root := _root_for(zi, serial)
+	if root == null or count == 0:
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = count
+	mm.buffer = buffer
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = view
+	root.add_child(mmi)
+
+
+func _build_lamps(zi: int, serial: int, data: Dictionary) -> void:
+	var root := _root_for(zi, serial)
+	if root == null:
+		return
+	var lights: Array[OmniLight3D] = []
+	for l: Dictionary in data["lamps"]:
+		var pos: Vector3 = l["pos"]
+		var lamp := MeshInstance3D.new()
+		lamp.mesh = Kit.mesh_lamp
+		lamp.position = pos + Vector3(0, 0.35, 0)
+		root.add_child(lamp)
+		if l["chain"] > 0.0:
+			var ch := MeshInstance3D.new()
+			ch.mesh = _mesh_chain
+			ch.scale = Vector3(1, l["chain"], 1)
+			ch.position = pos + Vector3(0, 0.38 + l["chain"] * 0.5, 0)
+			root.add_child(ch)
+		var light := OmniLight3D.new()
+		light.position = pos
+		light.light_color = Color(1.0, 0.8, 0.55)
+		light.light_energy = l["energy"]
+		light.omni_range = l["range"]
+		light.omni_attenuation = 1.5
+		light.shadow_enabled = false
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 30.0
+		light.distance_fade_length = 8.0
+		light.set_meta("base", light.light_energy)
+		light.set_meta("broken", l["broken"])
+		light.set_meta("seed", l["seed"])
+		light.set_meta("mesh", lamp)
+		root.add_child(light)
+		if l["broken"]:
+			var buzz := Sons.make_neon_player()
+			if buzz:
+				light.add_child(buzz)
+				light.set_meta("buzz", buzz)
+		_lights.append(light)
+		lights.append(light)
+	root.set_meta("lights", lights)
+
+
+## La sortie : une trappe lumineuse au sol (rouge = scellée, verte = ouverte).
+func _build_exit(zi: int, serial: int, data: Dictionary) -> void:
+	var root := _root_for(zi, serial)
+	if root == null:
+		return
+	var pos: Vector3 = data["exit"]
+	_exit_node = Node3D.new()
+	_exit_node.position = pos
+	root.add_child(_exit_node)
+	_exit_mat = StandardMaterial3D.new()
+	_exit_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_exit_mat.albedo_color = Color(1.0, 0.1, 0.05)
+	var q := PlaneMesh.new()
+	q.size = Vector2(1.6, 1.6)
+	q.material = _exit_mat
+	var plate := MeshInstance3D.new()
+	plate.mesh = q
+	plate.position.y = 0.02
+	_exit_node.add_child(plate)
+	for i in 4:
+		var rim := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(2.0, 0.15, 0.2)
+		bm.material = Kit.mat_metal
+		rim.mesh = bm
+		rim.rotation.y = i * PI * 0.5
+		rim.position = Vector3(0, 0.075, 0.9).rotated(Vector3.UP, i * PI * 0.5)
+		_exit_node.add_child(rim)
+	_exit_light = OmniLight3D.new()
+	_exit_light.position.y = 0.8
+	_exit_light.light_color = _exit_mat.albedo_color
+	_exit_light.light_energy = 1.2
+	_exit_light.omni_range = 5.0
+	_exit_light.shadow_enabled = false
+	_exit_node.add_child(_exit_light)
+	_exit_label = Label3D.new()
+	_exit_label.text = "SORTIE SCELLÉE"
+	_exit_label.font_size = 64
+	_exit_label.pixel_size = 0.006
+	_exit_label.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	_exit_label.position.y = 2.0
+	_exit_label.modulate = Color(1, 0.85, 0.7)
+	_exit_node.add_child(_exit_label)
+	_exit_open = false
+
+
+func _mark_built(zi: int, serial: int) -> void:
+	var root := _root_for(zi, serial)
+	if root:
+		root.set_meta("built", true)
+
+
+func _spawn_enemies(zi: int, serial: int, data: Dictionary) -> void:
+	var root := _root_for(zi, serial)
+	if root == null:
+		return
+	root.set_meta("spawns", data["spawns"])
+	# Combien dorment encore ici ? (les morts ne reviennent pas, ceux qui
+	# sont partis chasser ailleurs non plus)
+	var want := int(_zones[zi]["vivants"])
+	for z in Zombie.active:
+		if z.get_meta("zone", -1) == zi and z.get_meta("level", -1) == level:
+			want -= 1
+	var spots: Array[Vector3] = data["spawns"]
+	for i in mini(want, spots.size()):
+		_spawn_one(zi, _origin + spots[i])
+
+
+func _on_zombie_killed(z: Zombie) -> void:
+	if z.get_meta("level", -1) != level:
+		return
+	var zi: int = z.get_meta("zone", -1)
+	if zi >= 0:
+		_zones[zi]["vivants"] = maxi(0, int(_zones[zi]["vivants"]) - 1)
+
+
+# =====================================================================
+#  Déchargement
+# =====================================================================
+
+func _unload_zone(zi: int) -> void:
+	var root: Node3D = _loaded[zi]
+	_loaded.erase(zi)
+	# Les zombies (vivants ou corps) qui sont dans cette zone retournent dans
+	# la réserve. Les vivants reviendront quand la zone sera rechargée.
+	for z: Zombie in Pool.all_active(&"zombie"):
+		if zone_index_at(z.global_position) == zi or zone_index_at(z.global_position) < 0:
+			Pool.release(z)
+	if root.has_meta("lights"):
+		for l: OmniLight3D in root.get_meta("lights"):
+			_lights.erase(l)
+	if _exit_node and _exit_node.get_parent() == root:
+		_exit_node = null
+	# Les portes que plus aucune zone chargée ne touche disparaissent aussi.
+	for di: int in _zones[zi]["doors"]:
+		var d: Dictionary = _doors[di]
+		if d["node"] != null and not _loaded.has(d["a"]) and not _loaded.has(d["b"]):
+			(d["node"] as Node).queue_free()
+			d["node"] = null
+	root.queue_free()
+
+
+func _unload_all() -> void:
+	for zi: int in _loaded.keys():
+		_unload_zone(zi)
+	for z: Zombie in Pool.all_active(&"zombie"):
+		Pool.release(z)
+	for d: Dictionary in _doors:
+		if d["node"] != null:
+			(d["node"] as Node).queue_free()
+			d["node"] = null
+	_lights.clear()
+	_exit_node = null
+	_cz = -1
+
+
+## Lampes qui grésillent : un seul script pour toutes, c'est très léger.
+func _flicker(delta: float) -> void:
+	_time += delta
+	for l in _lights:
+		var s: float = l.get_meta("seed")
+		var base: float = l.get_meta("base")
+		var f := sin(_time * 23.0 + s) * sin(_time * 7.3 + s * 2.0) + sin(_time * 1.1 + s) * 0.5
+		var on := true
+		if l.get_meta("broken"):
+			on = f > -0.35
+			l.light_energy = base * (1.0 if on else 0.03)
+		else:
+			l.light_energy = base * (0.92 + 0.08 * f)
+		(l.get_meta("mesh") as Node3D).visible = on
+		if l.has_meta("buzz"):
+			(l.get_meta("buzz") as AudioStreamPlayer3D).stream_paused = not on

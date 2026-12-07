@@ -32,6 +32,12 @@ const NEAR_ANIM := 10.0        # en dessous : animation à chaque image
 const CORPSE_TIME := 4.0       # le corps reste au sol avant de disparaître
 
 static var active: Array[Zombie] = []
+## Le donjon (s'il y en a un) : dit par où passer et qui voit qui.
+## Sans donjon (couloir du prototype), les zombies foncent tout droit.
+static var guide: Object = null
+## Appelé à chaque mort (le donjon compte les monstres restants par salle).
+static var on_killed := Callable()
+static var run_chance := 0.15    # part de coureurs (change selon le niveau)
 static var _scale := 0.0
 static var _skin: StandardMaterial3D
 static var _scene: PackedScene
@@ -39,6 +45,8 @@ static var _tibo := false
 static var _lib: AnimationLibrary     # animations du zombie de Tibo, partagées
 
 var hp := MAX_HP
+var awake := true          # false : il dort dans sa salle jusqu'à ce qu'il nous repère
+var _can_reach := true     # false : le joueur est derrière un mur
 var speed := 1.4
 var _dir := Vector3.ZERO
 var _dist := 99.0
@@ -53,6 +61,9 @@ var _anim_acc := 0.0
 var _busy_t := 0.0         # temps restant d'une animation "attaque" ou "touché"
 var _dead_t := -1.0        # >= 0 : il est mort, compte à rebours du corps
 var _shape: CollisionShape3D
+var _stuck_t := 0.0        # temps passé à pousser contre un obstacle
+var _side_t := 0.0         # > 0 : il contourne l'obstacle par le côté
+var _side := 1.0
 
 
 static func create() -> Zombie:
@@ -222,13 +233,18 @@ func on_take() -> void:
 	_dir = Vector3.ZERO
 	_busy_t = 0.0
 	_dead_t = -1.0
+	awake = guide == null
+	_can_reach = true
 	_shape.set_deferred("disabled", false)
 	_growl_t = randf_range(1.0, 6.0)
 	speed = randf_range(0.9, 2.1)
-	if _names.has("Run") and randf() < 0.15:
+	if _names.has("Run") and randf() < run_chance:
 		speed = randf_range(3.2, 3.8)   # quelques coureurs, plus effrayants
 	_target = get_tree().get_first_node_in_group("player") as Node3D
-	_move_anim()
+	if awake or not _names.has("Idle"):
+		_move_anim()
+	else:
+		_play("Idle", randf_range(0.8, 1.1))
 	if _anim:
 		# Chaque zombie commence à un moment différent de sa marche.
 		_anim.seek(randf() * 1.0, true)
@@ -243,10 +259,41 @@ func on_release() -> void:
 func think() -> void:
 	if _target == null or _dead_t >= 0.0:
 		return
-	var to := _target.global_position - global_position
+	var tp := _target.global_position
+	var to := tp - global_position
 	to.y = 0.0
 	_dist = to.length()
-	_dir = to / _dist if _dist > 0.01 else Vector3.ZERO
+	if guide == null:
+		_dir = to / _dist if _dist > 0.01 else Vector3.ZERO
+		return
+	if not awake:
+		if guide.call("can_see", global_position, tp, 10.0):
+			wake()
+		return
+	# Dans le donjon : on passe par les portes.
+	_can_reach = _dist < 3.0 and guide.call("can_see", global_position, tp, 3.0)
+	var goal: Vector3 = guide.call("waypoint", global_position, tp)
+	var g := goal - global_position
+	g.y = 0.0
+	_dir = g.normalized() if g.length() > 0.05 else Vector3.ZERO
+
+
+## Il se réveille et part en chasse.
+func wake() -> void:
+	if awake or _dead_t >= 0.0:
+		return
+	awake = true
+	_move_anim()
+	Sons.play(&"grogne", global_position + Vector3(0, 1.6, 0), 0.0, 0.15)
+
+
+## Un bruit (un tir) réveille les zombies proches qui sont dans la même salle.
+static func alert(pos: Vector3, radius: float) -> void:
+	if guide == null:
+		return
+	for z in active:
+		if not z.awake and guide.call("can_see", z.global_position, pos, radius):
+			z.wake()
 
 
 func _physics_process(delta: float) -> void:
@@ -255,6 +302,11 @@ func _physics_process(delta: float) -> void:
 		_dead_t -= delta
 		if _dead_t < 0.0:
 			Pool.release(self)
+		return
+
+	if not awake:
+		velocity = Vector3(0, -0.1 if is_on_floor() else velocity.y - GRAVITY * delta, 0)
+		move_and_slide()
 		return
 
 	_attack_cd -= delta
@@ -268,7 +320,7 @@ func _physics_process(delta: float) -> void:
 	var move := _dir * speed
 	if _busy_t > 0.0:
 		move *= 0.15   # il ralentit pendant qu'il frappe ou encaisse
-	if _dist < ATTACK_RANGE:
+	if _dist < ATTACK_RANGE and _can_reach:
 		move = Vector3.ZERO
 		if _attack_cd <= 0.0 and _target and _target.has_method("hurt"):
 			_attack_cd = 1.6
@@ -277,10 +329,24 @@ func _physics_process(delta: float) -> void:
 			get_tree().create_timer(maxf(0.2, _busy_t * 0.45), false).timeout.connect(_land_blow)
 	elif _busy_t <= 0.0 and _current() != _gait():
 		_move_anim()
+	# Coincé contre un pilier ou une caisse ? Il contourne un moment par le côté.
+	if _side_t > 0.0:
+		_side_t -= delta
+		move = move.rotated(Vector3.UP, _side * 1.2)
 	velocity.x = move.x
 	velocity.z = move.z
 	velocity.y = -0.1 if is_on_floor() else velocity.y - GRAVITY * delta
+	var before := global_position
 	move_and_slide()
+	var wanted := Vector2(move.x, move.z).length() * delta
+	if wanted > 0.001 and Vector2(global_position.x - before.x, global_position.z - before.z).length() < wanted * 0.3:
+		_stuck_t += delta
+		if _stuck_t > 0.8:
+			_stuck_t = 0.0
+			_side_t = randf_range(0.6, 1.2)
+			_side = 1.0 if randf() < 0.5 else -1.0
+	else:
+		_stuck_t = maxf(0.0, _stuck_t - delta)
 
 	if _dir != Vector3.ZERO:
 		rotation.y = lerp_angle(rotation.y, atan2(-_dir.x, -_dir.z), 4.0 * delta)
@@ -298,7 +364,7 @@ func _move_anim() -> void:
 func _land_blow() -> void:
 	if _dead_t >= 0.0 or not get_meta("pool_active", false):
 		return
-	if _dist < ATTACK_RANGE + 0.3 and _target and _target.has_method("hurt"):
+	if _dist < ATTACK_RANGE + 0.3 and _can_reach and _target and _target.has_method("hurt"):
 		_target.call("hurt", 10)
 		Sons.play(&"grogne", global_position + Vector3(0, 1.6, 0), 2.0, 0.1)
 
@@ -340,6 +406,7 @@ func _current() -> String:
 func hit(pos: Vector3, dir: Vector3) -> void:
 	if _dead_t >= 0.0:
 		return
+	wake()
 	var headshot := pos.y - global_position.y > HEAD_HEIGHT
 	hp -= MAX_HP if headshot else 1
 	Gore.blood(pos, dir, headshot)
@@ -355,6 +422,8 @@ func _die(pos: Vector3, dir: Vector3) -> void:
 	Gore.stain(global_position)
 	Sons.play(&"mort", global_position + Vector3(0, 1.4, 0), 2.0, 0.1)
 	active.erase(self)
+	if on_killed.is_valid():
+		on_killed.call(self)
 	_dist = 0.0    # garder l'animation de chute bien fluide
 	_dir = Vector3.ZERO
 	velocity = Vector3.ZERO
