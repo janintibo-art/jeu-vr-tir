@@ -102,8 +102,8 @@ func fire() -> bool:
 			col.call("hit", pos, dir)
 			# Tir à bout portant : le sang gicle jusqu'au visage.
 			var d := pos.distance_to(from)
-			if d < 2.5 and shooter and shooter.has_method("blood_face") and randf() < 0.7:
-				shooter.call("blood_face", 0.15 + 0.4 * (1.0 - d / 2.5), pos)
+			if d < 2.5 and shooter and shooter.has_method("blood_face") and randf() < 0.35:
+				shooter.call("blood_face", 0.1 + 0.3 * (1.0 - d / 2.5), pos)
 		else:
 			Gore.impact(pos, hit["normal"])
 			Sons.play(&"ricochet", pos, -6.0, 0.15)

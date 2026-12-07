@@ -420,3 +420,11 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - La destruction d'un morceau se fait en une fois : à étaler si saccade.
 - Compilation des shaders : Godot 4.4+ les prépare d'avance, mais un premier
   tir peut encore saccader ; à surveiller dans le journal de perf.
+
+## v18 (2026-12-07) : corrections après le test sur le PC
+
+- À-coup de 441 ms en arrivant dehors (niveau 3 → 4) : les textures du dehors (Nature.init) sont maintenant préparées au lancement du jeu, plus à l'arrivée au niveau 4.
+- Clé trop grosse en main : au sol elle reste grossie (×1,8, facile à voir), en main elle reprend ×0,9 en VR et ×0,6 à l'écran.
+- Sang sur le visage trop présent : moins de taches (1 à 5), plus petites, plus transparentes, toujours sur les bords de la vue (jamais au centre). Tir de près : 35 % de chances au lieu de 70 %. Hache : force réduite.
+- Porte vue « à mi-hauteur » : c'était le battant encore en train de monter quand le joueur passe dessous. La porte s'ouvre maintenant plus tôt (4,2 m au lieu de 3,2) et plus vite (0,5 s au lieu de 0,9) ; elle est en haut avant qu'on arrive. Vérifié par photos devant les 8 portes du niveau 4.
+- Testé dans le cloud : niveau 1 et niveau 4 (jusqu'à la sortie de la tour) sans erreur.

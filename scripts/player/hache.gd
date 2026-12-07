@@ -207,7 +207,7 @@ func _deal(col: Object, pos: Vector3, dir: Vector3, power: int) -> void:
 	Sons.play(&"chair", pos, 4.0, 0.15)
 	# Un coup de hache, ça gicle : sang sur le visage.
 	if shooter and shooter.has_method("blood_face"):
-		shooter.call("blood_face", 0.7 if power < 3 else 1.0, pos)
+		shooter.call("blood_face", 0.45 if power < 3 else 0.7, pos)
 	_cd = COOLDOWN
 	if on_hit.is_valid():
 		on_hit.call(0.9)

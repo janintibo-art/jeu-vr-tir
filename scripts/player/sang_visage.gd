@@ -53,14 +53,20 @@ func _ready() -> void:
 ## Éclaboussure : force 0..1 (quelques gouttes -> grosse giclée).
 ## "side" décale les taches vers la gauche (-1) ou la droite (+1).
 func splash(force: float, side: float = 0.0) -> void:
-	var n := clampi(int(round(2.0 + force * 6.0)), 2, 8)
+	var n := clampi(int(round(1.0 + force * 4.0)), 1, 5)
 	for k in n:
 		var i := _next
 		_next = (_next + 1) % COUNT
-		var big := k == 0 or randf() < force * 0.45
-		var s := randf_range(0.07, 0.07 + 0.08 * force) if big else randf_range(0.018, 0.045)
-		var x := clampf(randfn(side * 0.06, 0.08), -0.17, 0.17)
-		var y := clampf(randfn(0.0, 0.06), -0.11, 0.1)
+		var big := (k == 0 and force > 0.5) or randf() < force * 0.2
+		var s := randf_range(0.035, 0.035 + 0.035 * force) if big else randf_range(0.012, 0.03)
+		# Sur le bord de la vue, jamais au centre : on doit continuer à voir.
+		var sx := signf(side) if absf(side) > 0.2 else (1.0 if randf() < 0.5 else -1.0)
+		var x := sx * randf_range(0.09, 0.17)
+		var y := randf_range(-0.11, 0.1)
+		if randf() < 0.3:
+			# Parfois en haut ou en bas plutôt que sur le côté.
+			x = randf_range(-0.15, 0.15)
+			y = (1.0 if randf() < 0.5 else -1.0) * randf_range(0.075, 0.11)
 		var mi := _quads[i]
 		mi.position = Vector3(x, y, -DIST)
 		mi.rotation = Vector3(0, 0, randf() * TAU)
@@ -70,7 +76,7 @@ func splash(force: float, side: float = 0.0) -> void:
 		_life[i] = _max[i]
 		# Les grosses taches coulent ; les petites gouttes restent en place.
 		_drip[i] = randf_range(0.004, 0.012) if big else 0.0
-		_mats[i].albedo_color = Color(randf_range(0.28, 0.42), 0.0, 0.01, randf_range(0.8, 0.95))
+		_mats[i].albedo_color = Color(randf_range(0.28, 0.42), 0.0, 0.01, randf_range(0.5, 0.7))
 	set_process(true)
 
 
@@ -92,7 +98,7 @@ func _process(delta: float) -> void:
 			mi.scale.y += _drip[i] * slow * delta * 2.0
 		# Elle s'efface sur la dernière seconde (et fonce un peu en séchant).
 		var c := _mats[i].albedo_color
-		c.a = minf(c.a, clampf(_life[i], 0.0, 1.0) * 0.95)
+		c.a = minf(c.a, clampf(_life[i], 0.0, 1.0) * 0.7)
 		c.r = maxf(0.18, c.r - delta * 0.03)
 		_mats[i].albedo_color = c
 	if not any:

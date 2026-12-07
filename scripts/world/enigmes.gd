@@ -512,8 +512,11 @@ func _turn(id: String, i: int) -> void:
 
 func _grab(id: String, hand: Node3D, vr: bool) -> void:
 	var n: Node3D = items[id]["node"]
-	var sc := n.scale
 	n.reparent(hand, false)
+	# En main, la clé reprend une taille normale (au sol elle est grossie pour se voir).
+	var sc := n.scale
+	if defs[id]["type"] == "cle":
+		sc = Vector3.ONE * (0.9 if vr else 0.6)
 	n.transform = Transform3D.IDENTITY.scaled(sc)
 	if vr:
 		n.position = Vector3(0, -0.03, -0.08) if defs[id]["type"] == "cle" else Vector3(0, -0.08, -0.18)
@@ -544,7 +547,7 @@ func _drop(at: Variant = null) -> void:
 	world.y += half
 	var root: Node3D = donjon._loaded[zi]
 	n.reparent(root, false)
-	var sc := n.scale
+	var sc := Vector3.ONE * 1.8 if defs[id]["type"] == "cle" else n.scale
 	n.transform = Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(sc), world - root.global_position)
 	items[id]["zone"] = zi
 	items[id]["pos"] = n.position

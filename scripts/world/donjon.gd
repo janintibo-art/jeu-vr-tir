@@ -22,7 +22,7 @@ signal level_started(index: int)
 
 const LOAD_DIST := 9.0       # à cette distance d'une porte, la salle derrière se prépare
 const UNLOAD_DIST := 13.0    # au-delà (porte fermée), la salle derrière est détruite
-const OPEN_DIST := 3.2       # la porte s'ouvre quand le joueur est à moins de 3,2 m
+const OPEN_DIST := 4.2       # la porte s'ouvre quand le joueur est à moins de 4,2 m
 const ZOMBIE_DOOR := 1.8     # un zombie réveillé ouvre aussi la porte
 const WAKE_DIST := 10.0
 const TILE := 2.5            # une tuile de texture = 2,5 m
@@ -80,6 +80,9 @@ static var _mesh_pillar: BoxMesh
 
 func _ready() -> void:
 	Kit.init()
+	# Textures du dehors préparées dès le départ : sinon un à-coup d'une
+	# demi-seconde en arrivant au niveau 4.
+	Nature.init()
 	_init_shared()
 	enigmes = Enigmes.new()
 	enigmes.name = "Enigmes"
@@ -654,7 +657,8 @@ func _update_doors(delta: float) -> void:
 		var target := 1.0 if want else 0.0
 		if o != target:
 			var before := o
-			o = move_toward(o, target, delta / 0.9)
+			# Monte vite (0,5 s) pour être en haut avant que le joueur passe dessous.
+			o = move_toward(o, target, delta / (0.5 if want else 0.9))
 			d["open"] = o
 			var panel: Node3D = node.get_meta("panel")
 			panel.position.y = DonjonPlan.DOOR_H * 0.5 + o * (DonjonPlan.DOOR_H - 0.15)
