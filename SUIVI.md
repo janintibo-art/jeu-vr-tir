@@ -438,3 +438,12 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Énigmes : la clé de l'infirmière (infirmerie) ouvre les bains ; la fresque des bains donne l'ordre des 3 signes du réfectoire, qui ouvrent le bloc opératoire. Le bloc doit être vidé pour continuer.
 - docs/.gdignore : Godot ignore la page du jeu (plus de .import dans docs).
 - Testé dans le cloud : niveau 4 → 5 et niveau 5 jusqu'à la sortie (66 s en bench), sans erreur ; photos vérifiées.
+
+## v20 (2026-12-07) : graphismes poussés (demande de Tibo : « le plus réaliste possible sur Quest 3 »)
+
+- scripts/core/qualite.gd (class Qualite) : 4 niveaux (0 basse, 1 moyenne, 2 haute, 3 ultra). Par défaut : haute sur le Quest (.apk), ultra sur PC. Option `--qualite=N` (ou basse/moyenne/haute/ultra).
+- PC : rendu **Forward+** (project.godot : rendering_method="forward_plus", .mobile="mobile" reste pour le Quest). En ultra : occlusion ambiante (SSAO), lumière indirecte (SSIL), reflets (SSR), brouillard volumétrique (halos autour des lampes ; plus léger dehors), MSAA 8x à l'écran. Vaut aussi pour le casque branché par Link / Air Link.
+- Quest (haute) : ombres de la lampe torche, ombre de la lampe du décor la plus proche (Donjon._update_lamp_shadows, toutes les 0,3 s, ombres "dual paraboloid"), ombres du soleil dehors (une carte, 18 m), éclat (glow) des lampes, tonemap AgX + exposition 1,3, contraste léger, filtrage anisotrope sur sols et murs.
+- Résolution dynamique dans le casque (Perf.enable_dynamic_scale) : Quest haute de 0,9 à 1,3 (départ 1,1) ; monte de 0,025/s si le GPU a de la marge (< 65 % du budget, aucune image en retard), descend de 0,05 dès qu'il y a des retards. La valeur est affichée dans les lignes [Perf] (« résolution »).
+- Asile : relief (normal map) sur la faïence et le damier, carrelage brillant là où il est propre (carte de rugosité).
+- À MESURER DANS LE CASQUE : rien n'a pu être mesuré sur un vrai Quest 3. Journal de perf sur le Quest : /sdcard/Android/data/org.jeuvrtir.prototype/files/logs/ (adb pull). Si ça rame : `--qualite=1` ou baisser Qualite.lamp_shadows().

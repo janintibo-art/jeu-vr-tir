@@ -25,6 +25,14 @@ var _frames_late := 0
 var _log_timer := 0.0
 var _log_file: FileAccess
 
+# Résolution dynamique dans le casque (voir Qualite.vr_scale).
+var _dyn := false
+var _scale_min := 1.0
+var _scale_max := 1.0
+var _scale_t := 0.0
+var _scale_frames := 0
+var _scale_late := 0
+
 
 func _ready() -> void:
 	is_quest = OS.has_feature("android")
@@ -47,6 +55,40 @@ func set_target_hz(hz: float) -> void:
 	print("[Perf] Cible : %d Hz (%.1f ms par image)" % [int(hz), frame_budget_ms])
 
 
+## Dans le casque : la netteté (résolution) suit la marge du GPU, entre
+## "lo" et "hi". On ne monte que si le GPU est bien mesuré et a de la marge ;
+## on descend dès que des images arrivent en retard.
+func enable_dynamic_scale(lo: float, start: float, hi: float) -> void:
+	_dyn = true
+	_scale_min = lo
+	_scale_max = hi
+	get_viewport().scaling_3d_scale = start
+	print("[Perf] Résolution dynamique : %.2f (de %.2f à %.2f)" % [start, lo, hi])
+
+
+func _update_scale(delta: float, late: bool) -> void:
+	_scale_t += delta
+	_scale_frames += 1
+	if late:
+		_scale_late += 1
+	if _scale_t < 1.0:
+		return
+	var vp := get_viewport()
+	var sc := vp.scaling_3d_scale
+	var late_pct := 100.0 * float(_scale_late) / maxf(1.0, float(_scale_frames))
+	var want := sc
+	if late_pct > 2.0 or _gpu_ms > frame_budget_ms * 0.85:
+		want = sc - 0.05
+	elif _gpu_ms > 0.05 and _gpu_ms < frame_budget_ms * 0.65 and _scale_late == 0 and Streamer.pending_count() == 0:
+		want = sc + 0.025
+	want = clampf(want, _scale_min, _scale_max)
+	if absf(want - sc) > 0.001:
+		vp.scaling_3d_scale = want
+	_scale_t = 0.0
+	_scale_frames = 0
+	_scale_late = 0
+
+
 func _process(delta: float) -> void:
 	var ms := delta * 1000.0
 	_avg_ms = ms if _avg_ms == 0.0 else lerpf(_avg_ms, ms, 0.05)
@@ -55,9 +97,8 @@ func _process(delta: float) -> void:
 	if ms > frame_budget_ms * 1.15:
 		_frames_late += 1
 
-	# Charge réelle = le plus lent entre le CPU (scripts + physique) et le GPU.
-	# (Le temps CPU du rendu n'est pas compté : il inclut l'attente de la V-Sync.) On ne regarde pas le temps total de l'image, car avec
-	# la V-Sync il est toujours égal au budget même si la machine ne fait rien.
+	# Charge mesurée (pour le journal) : le plus lent entre CPU et GPU.
+	# Attention : avec la V-Sync, le temps CPU inclut l'attente de l'écran.
 	var vp := get_viewport().get_viewport_rid()
 	var cpu := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 	cpu += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
@@ -65,11 +106,17 @@ func _process(delta: float) -> void:
 	_gpu_ms = lerpf(_gpu_ms, gpu, 0.05)
 	_load_ms = lerpf(_load_ms, maxf(cpu, gpu), 0.05)
 
-	# Réglage automatique du budget de construction.
-	if _load_ms > frame_budget_ms * 0.85:
-		build_budget_ms = maxf(MIN_BUILD_MS, build_budget_ms - 0.1)
-	elif _load_ms < frame_budget_ms * 0.6:
-		build_budget_ms = minf(MAX_BUILD_MS, build_budget_ms + 0.02)
+	# Réglage automatique du budget de construction, d'après les images en
+	# retard : une image en retard = on construit nettement moins ; sinon on
+	# remonte doucement. Ça marche avec ou sans V-Sync, et dans le casque
+	# (où OpenXR cadence les images).
+	if ms > frame_budget_ms * 1.15 and Streamer.pending_count() > 0:
+		build_budget_ms = maxf(MIN_BUILD_MS, build_budget_ms * 0.7)
+	elif _load_ms < frame_budget_ms * 0.9 or ms <= frame_budget_ms * 1.05:
+		build_budget_ms = minf(MAX_BUILD_MS, build_budget_ms + 0.01)
+
+	if _dyn:
+		_update_scale(delta, ms > frame_budget_ms * 1.15)
 
 	_log_timer += delta
 	if _log_timer >= LOG_EVERY_S:
@@ -86,8 +133,9 @@ func _write_log() -> void:
 	var objs := int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
 	var fps := Engine.get_frames_per_second()
 	var t := Time.get_ticks_msec() / 1000.0
-	print("[Perf] image %.1f ms | charge %.1f ms (GPU %.1f) | pire %.1f ms | en retard %.0f%% | budget %.1f ms | draw calls %d | objets %d | %d fps"
-		% [_avg_ms, _load_ms, _gpu_ms, _worst_ms, late_pct, build_budget_ms, draws, objs, fps])
+	var res := get_viewport().scaling_3d_scale
+	print("[Perf] image %.1f ms | charge %.1f ms (GPU %.1f) | pire %.1f ms | en retard %.0f%% | budget %.1f ms | draw calls %d | objets %d | %d fps | résolution %.2f"
+		% [_avg_ms, _load_ms, _gpu_ms, _worst_ms, late_pct, build_budget_ms, draws, objs, fps, res])
 	if _log_file:
 		_log_file.store_line("%.0f;%.2f;%.2f;%.2f;%.2f;%.1f;%.2f;%d;%d;%d"
 			% [t, _avg_ms, _load_ms, _gpu_ms, _worst_ms, late_pct, build_budget_ms, draws, objs, fps])

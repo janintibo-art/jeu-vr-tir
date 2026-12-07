@@ -72,8 +72,11 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 	flashlight.spot_range = 18.0
 	flashlight.spot_angle = 24.0
 	flashlight.spot_attenuation = 0.8
-	# Ombres de la lampe : seulement sur PC (trop cher sur Quest).
-	flashlight.shadow_enabled = not Perf.is_quest
+	# Ombres de la lampe torche (les monstres projettent leur ombre sur les
+	# murs) : qualité haute et ultra, aussi sur le Quest.
+	flashlight.shadow_enabled = Qualite.flashlight_shadow()
+	flashlight.shadow_bias = 0.04
+	flashlight.shadow_normal_bias = 1.5
 
 	_hud = Label3D.new()
 	_hud.font_size = 24

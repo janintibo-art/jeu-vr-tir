@@ -8,6 +8,7 @@ extends Node3D
 ##   --niveau=N       commence au niveau N du donjon (1 à 5)
 ##   --duree=S        durée du test --bench en secondes (40 par défaut)
 ##   --photos=N       nombre de photos en mode --capture (4 par défaut)
+##   --qualite=N      qualité graphique 0 à 3 (basse, moyenne, haute, ultra)
 ##   --propre         cache la petite montre de mesure (pour de belles photos / vidéos)
 ##   --couloir        ancien couloir sans fin du prototype (au lieu du donjon)
 ## Exemple : Godot.exe --path . -- --capture --dossier=C:\photos
@@ -42,8 +43,13 @@ func _ready() -> void:
 		elif a.begins_with("--photos="):
 			_photos_left = a.trim_prefix("--photos=").to_int()
 	Kit.init()
+	Qualite.init()
 	_setup_xr()
 	_setup_environment()
+	Qualite.apply_viewport(get_viewport(), vr)
+	if vr:
+		var sc: Array = Qualite.vr_scale()
+		Perf.enable_dynamic_scale(sc[0], sc[1], sc[2])
 	_register_pools()
 
 	player = Player.new()
@@ -128,9 +134,7 @@ func _setup_environment() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.02, 0.012, 0.01)
 	env.fog_density = 0.07
-	if not Perf.is_quest:
-		env.glow_enabled = true
-		env.glow_intensity = 0.6
+	Qualite.apply_environment(env)
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)

@@ -50,12 +50,22 @@ static func init() -> void:
 	drips.frequency = 0.02
 
 	mat_wall = StandardMaterial3D.new()
-	mat_wall.albedo_texture = _tiles_tex(256, 10, grime, drips)
+	var wall := _tiles_tex(256, 10, grime, drips)
+	mat_wall.albedo_texture = wall[0]
+	# Relief : joints creusés, carreaux tombés en creux (la lumière accroche).
+	mat_wall.normal_enabled = true
+	mat_wall.normal_texture = wall[1]
+	mat_wall.normal_scale = 1.0
 	mat_wall.roughness = 0.35
 	mat_wall.metallic_specular = 0.7
 	mat_floor = StandardMaterial3D.new()
-	mat_floor.albedo_texture = _checker_tex(256, 8, grime)
-	mat_floor.roughness = 0.45
+	var floor_t := _checker_tex(256, 8, grime)
+	mat_floor.albedo_texture = floor_t[0]
+	mat_floor.normal_enabled = true
+	mat_floor.normal_texture = floor_t[1]
+	mat_floor.roughness_texture = floor_t[2]
+	mat_floor.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	mat_floor.roughness = 1.0
 	mat_floor.metallic_specular = 0.6
 	mat_ceiling = StandardMaterial3D.new()
 	mat_ceiling.albedo_color = Color(0.5, 0.48, 0.42)
@@ -101,7 +111,7 @@ static func _mat(c: Color, rough: float, metal: float) -> StandardMaterial3D:
 
 ## Faïence : carreaux blancs avec joints, quelques carreaux tombés (béton
 ## gris dessous), crasse qui monte du sol et coulures de rouille.
-static func _tiles_tex(size: int, count: int, grime: FastNoiseLite, drips: FastNoiseLite) -> ImageTexture:
+static func _tiles_tex(size: int, count: int, grime: FastNoiseLite, drips: FastNoiseLite) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	var missing := {}
@@ -111,6 +121,7 @@ static func _tiles_tex(size: int, count: int, grime: FastNoiseLite, drips: FastN
 		shade[i] = rng.randf_range(-0.05, 0.05)
 	var cell := float(size) / count
 	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var bump := Image.create(size, size, false, Image.FORMAT_RGB8)
 	for y in size:
 		for x in size:
 			var cx := int(x / cell)
@@ -122,10 +133,14 @@ static func _tiles_tex(size: int, count: int, grime: FastNoiseLite, drips: FastN
 			var d := drips.get_noise_2d(x * 4.0, y * 0.25)      # coulures verticales
 			var col: Color
 			var k: int = cy * count + cx
+			# Hauteur : carreau 1, joint 0,45, carreau tombé 0,2 (béton rugueux).
+			var hgt := 1.0
 			if missing[k]:
 				col = Color(0.45, 0.43, 0.39) * (0.8 + 0.3 * g)
+				hgt = 0.2 + 0.1 * g
 			elif joint:
 				col = Color(0.36, 0.36, 0.32)
+				hgt = 0.45
 			else:
 				var b: float = 0.82 + shade[k]
 				col = Color(b, b * 0.99, b * 0.92)
@@ -133,25 +148,43 @@ static func _tiles_tex(size: int, count: int, grime: FastNoiseLite, drips: FastN
 			if d > 0.35:
 				col = col.lerp(Color(0.35, 0.18, 0.08), clampf((d - 0.35) * 2.5, 0.0, 0.6))
 			img.set_pixel(x, y, col)
+			bump.set_pixel(x, y, Color(hgt, hgt, hgt))
 	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
+	return [ImageTexture.create_from_image(img), _normal_from(bump, 3.0)]
+
+
+## Carte de relief (gris) -> carte de normales.
+static func _normal_from(bump: Image, strength: float) -> ImageTexture:
+	bump.bump_map_to_normal_map(strength)
+	bump.generate_mipmaps(true)
+	return ImageTexture.create_from_image(bump)
 
 
 ## Damier noir et blanc, usé et taché.
-static func _checker_tex(size: int, count: int, grime: FastNoiseLite) -> ImageTexture:
+static func _checker_tex(size: int, count: int, grime: FastNoiseLite) -> Array:
 	var cell := float(size) / count
 	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var bump := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rough := Image.create(size, size, false, Image.FORMAT_RGB8)
 	for y in size:
 		for x in size:
 			var dark := (int(x / cell) + int(y / cell)) % 2 == 0
 			var g := 0.5 + 0.5 * grime.get_noise_2d(x * 1.5 + 300.0, y * 1.5)
 			var col := Color(0.09, 0.09, 0.08) if dark else Color(0.7, 0.68, 0.6)
+			var hgt := 1.0
 			if fmod(x, cell) < 1.0 or fmod(y, cell) < 1.0:
 				col = Color(0.2, 0.19, 0.16)
-			col = col.lerp(Color(0.2, 0.16, 0.1), clampf(g * g * 1.1, 0.0, 0.8))
+				hgt = 0.5
+			var dirt := clampf(g * g * 1.1, 0.0, 0.8)
+			col = col.lerp(Color(0.2, 0.16, 0.1), dirt)
 			img.set_pixel(x, y, col)
+			bump.set_pixel(x, y, Color(hgt, hgt, hgt))
+			# Carrelage propre = brillant (reflets des néons), crasse = mat.
+			var r := 0.25 + 0.65 * dirt
+			rough.set_pixel(x, y, Color(r, r, r))
 	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
+	rough.generate_mipmaps()
+	return [ImageTexture.create_from_image(img), _normal_from(bump, 2.0), ImageTexture.create_from_image(rough)]
 
 
 # =====================================================================

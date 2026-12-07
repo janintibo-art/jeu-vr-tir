@@ -44,6 +44,7 @@ var _loaded := {}            # indice de zone -> Node3D
 var _serial := 0
 var _cz := -1                # zone du joueur
 var _lights: Array[OmniLight3D] = []
+var _shadow_t := 0.0
 var _time := 0.0
 var _mats := {}
 var _exit := {}
@@ -155,6 +156,9 @@ func start_level(index: int) -> void:
 	_origin = Vector3(LEVEL_SPACING * level, 0, 0)
 	_load_level()
 	_setup_level_materials()
+	for m: Material in _mats.values():
+		if m is BaseMaterial3D:
+			(m as BaseMaterial3D).texture_filter = Qualite.texture_filter()
 	Zombie.run_chance = float(_lv.get("coureurs", 0.15))
 	_setup_sky()
 	var start: Vector3 = _origin + (_lv["depart"] as Vector3)
@@ -318,12 +322,15 @@ func _setup_sky() -> void:
 		environment.fog_light_color = _env_default["fog"]
 		environment.fog_density = _env_default["density"]
 		environment.ambient_light_energy = _env_default["ambient"]
+		environment.volumetric_fog_density = 0.025
 		return
 	var sky: Color = _lv.get("ciel", Color(0.3, 0.34, 0.36))
 	environment.background_color = sky
 	environment.fog_light_color = sky
 	environment.fog_density = float(_lv.get("brume", 0.035))
 	environment.ambient_light_energy = 0.45
+	# Dehors, la brume est déjà là : le brouillard volumétrique (PC) reste léger.
+	environment.volumetric_fog_density = 0.006
 	_outside = Node3D.new()
 	_outside.name = "Dehors"
 	add_child(_outside)
@@ -331,10 +338,15 @@ func _setup_sky() -> void:
 	sun.rotation_degrees = Vector3(-32, 35, 0)
 	sun.light_color = Color(0.85, 0.88, 0.95)
 	sun.light_energy = 0.85
-	# Ombres du soleil : seulement sur PC (trop cher sur Quest).
-	sun.shadow_enabled = not Perf.is_quest
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 30.0
+	# Ombres du soleil : sur PC, et sur Quest en qualité haute (une seule
+	# carte d'ombre, sur 18 m autour du joueur : assez pour les arbres proches).
+	sun.shadow_enabled = Qualite.pc_plus or not Perf.is_quest or Qualite.niveau >= 2
+	if Perf.is_quest:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		sun.directional_shadow_max_distance = 18.0
+	else:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = 30.0
 	_outside.add_child(sun)
 	_build_forest()
 
@@ -479,6 +491,10 @@ func bench_goal(from: Vector3) -> Vector3:
 
 func _process(delta: float) -> void:
 	_flicker(delta)
+	_shadow_t -= delta
+	if _shadow_t <= 0.0:
+		_shadow_t = 0.3
+		_update_lamp_shadows()
 	if player == null or _lv.is_empty():
 		return
 	var pz := zone_index_at(player.global_position)
@@ -981,6 +997,10 @@ func _build_lamps(zi: int, serial: int, data: Dictionary) -> void:
 		light.omni_range = l["range"]
 		light.omni_attenuation = 1.5
 		light.shadow_enabled = false
+		# Ombre douce et cheap sur Quest (deux hémisphères au lieu d'un cube).
+		light.omni_shadow_mode = OmniLight3D.SHADOW_CUBE if Qualite.pc_plus else OmniLight3D.SHADOW_DUAL_PARABOLOID
+		light.shadow_bias = 0.06
+		light.shadow_normal_bias = 1.5
 		light.distance_fade_enabled = true
 		light.distance_fade_begin = 30.0
 		light.distance_fade_length = 8.0
@@ -1133,6 +1153,23 @@ func _unload_all() -> void:
 		_outside.queue_free()
 		_outside = null
 	_cz = -1
+
+
+## Ombres des lampes : seulement les plus proches du joueur (Qualite dit
+## combien). Une ombre de lampe coûte un rendu de plus : on en garde peu.
+func _update_lamp_shadows() -> void:
+	var n := Qualite.lamp_shadows()
+	if n <= 0 or player == null or _lights.is_empty():
+		return
+	var p := player.global_position
+	var sorted := _lights.duplicate()
+	sorted.sort_custom(func(a: OmniLight3D, b: OmniLight3D) -> bool:
+		return a.global_position.distance_squared_to(p) < b.global_position.distance_squared_to(p))
+	for i in sorted.size():
+		var l: OmniLight3D = sorted[i]
+		var want := i < n and l.global_position.distance_to(p) < l.omni_range
+		if l.shadow_enabled != want:
+			l.shadow_enabled = want
 
 
 ## Lampes qui grésillent : un seul script pour toutes, c'est très léger.
