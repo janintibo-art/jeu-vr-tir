@@ -140,6 +140,7 @@ func _register_pools() -> void:
 	Pool.register(&"dust", func() -> Node: return Gore.make_dust(), 10)
 	Pool.register(&"stain", func() -> Node: return Gore.make_stain(), Gore.MAX_STAINS)
 	Pool.register(&"zombie", func() -> Node: return Zombie.create(), 24)
+	Pool.register(&"crachat", func() -> Node: return Crachat.make(), 8)
 
 
 func _on_chunk_built(index: int) -> void:

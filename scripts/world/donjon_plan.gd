@@ -14,9 +14,12 @@ class_name DonjonPlan
 ##   h        hauteur sous plafond (m)
 ##   style    "couloir", "salle" ou "arene" (décor, lampes, piliers)
 ##   deco     "", "caisses", "cercueils", "chaines" (objets le long des murs)
-##   zombies  nombre de morts-vivants qui y dorment
+##   zombies  nombre de monstres qui y dorment
+##   monstres (facultatif) proportions de sortes de monstres pour cette zone
 ##
 ## Champs d'un niveau :
+##   monstres proportions des sortes de monstres (voir Zombie.KINDS) :
+##            zombie, cadavre (faux mort qui se relève), cracheur, colosse
 ##   sortie   {"zone", "x", "z", "vider": [zones à nettoyer avant de pouvoir sortir]}
 ##   portes   [A, B, x, z] ou [A, B, x, z, [zones à nettoyer pour l'ouvrir]]
 ##            ou [A, B, x, z, {"vider": [...], "verrous": [énigmes], "indice": "..."}]
@@ -39,6 +42,7 @@ static func niveaux() -> Array:
 			"teinte": Color(1.0, 1.0, 1.0),
 			"ambiance": Color(0.35, 0.22, 0.2),
 			"coureurs": 0.1,
+			"monstres": {"zombie": 0.75, "cadavre": 0.25},
 			"depart": Vector3(0, 0, -1.5),
 			"zones": {
 				"A": {"nom": "Cellule de départ", "r": [-3, -6, 3, 0], "h": 3.2, "style": "salle", "deco": "caisses", "zombies": 0},
@@ -75,6 +79,7 @@ static func niveaux() -> Array:
 			"teinte": Color(0.82, 0.78, 0.72),
 			"ambiance": Color(0.3, 0.24, 0.18),
 			"coureurs": 0.2,
+			"monstres": {"zombie": 0.5, "cadavre": 0.2, "cracheur": 0.3},
 			"depart": Vector3(0, 0, -1.5),
 			"zones": {
 				"A": {"nom": "Descente", "r": [-3, -6, 3, 0], "h": 3.5, "style": "salle", "deco": "", "zombies": 0},
@@ -119,6 +124,7 @@ static func niveaux() -> Array:
 			"teinte": Color(0.85, 0.62, 0.58),
 			"ambiance": Color(0.45, 0.12, 0.1),
 			"coureurs": 0.3,
+			"monstres": {"zombie": 0.35, "cadavre": 0.15, "cracheur": 0.25, "colosse": 0.25},
 			"depart": Vector3(0, 0, -1.5),
 			"zones": {
 				"A": {"nom": "Seuil", "r": [-3, -6, 3, 0], "h": 3.5, "style": "salle", "deco": "", "zombies": 0},
@@ -129,7 +135,8 @@ static func niveaux() -> Array:
 				"F": {"nom": "Couloir de l'antichambre", "r": [-22, -47.5, -10, -44.5], "h": 3.2, "style": "couloir", "deco": "", "zombies": 1},
 				"G": {"nom": "Antichambre", "r": [-30, -60, -22, -38], "h": 5.0, "style": "salle", "deco": "caisses", "zombies": 4},
 				"H": {"nom": "Dernier couloir", "r": [-27.5, -72, -24.5, -60], "h": 3.2, "style": "couloir", "deco": "", "zombies": 0},
-				"I": {"nom": "Arène du boss", "r": [-40, -100, -12, -72], "h": 9.0, "style": "arene", "deco": "chaines", "zombies": 6},
+				"I": {"nom": "Arène du boss", "r": [-40, -100, -12, -72], "h": 9.0, "style": "arene", "deco": "chaines", "zombies": 6,
+					"monstres": {"colosse": 0.5, "cracheur": 0.3, "zombie": 0.2}},
 			},
 			"portes": [
 				["A", "B", 0, -6],

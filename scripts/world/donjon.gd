@@ -57,6 +57,7 @@ var _waiting_start := false
 var _locked_msg_t := 0.0
 var _log_t := 0.0
 var enigmes: Enigmes
+var _zone_time := 0.0        # temps passé dans la zone actuelle
 var _check_t := 0.0
 
 # Ressources partagées par toutes les salles.
@@ -175,7 +176,7 @@ func _load_level() -> void:
 			"x0": float(r[0]), "z0": float(r[1]), "x1": float(r[2]), "z1": float(r[3]),
 			"h": float(d["h"]), "style": d["style"], "deco": d["deco"],
 			"vivants": int(d["zombies"]), "max": int(d["zombies"]),
-			"doors": [],
+			"doors": [], "monstres": d.get("monstres", {}),
 		})
 	for p: Array in _lv["portes"]:
 		var a: int = ids[p[0]]
@@ -368,12 +369,14 @@ func _process(delta: float) -> void:
 	var pz := zone_index_at(player.global_position)
 	if pz >= 0 and pz != _cz:
 		_cz = pz
+		_zone_time = 0.0
 		_on_enter_zone(pz)
 	if _cz < 0:
 		return
 	_stream_zones()
 	_update_doors(delta)
 	_update_exit(delta)
+	_zone_time += delta
 	_check_t -= delta
 	if _check_t <= 0.0:
 		_check_t = 1.0
@@ -397,7 +400,7 @@ func _on_enter_zone(zi: int) -> void:
 	# Une zone à nettoyer (porte ou sortie verrouillée) : tous ses zombies se réveillent.
 	if _must_clear(zi):
 		for z in Zombie.active:
-			if z.get_meta("zone", -1) == zi:
+			if z.get_meta("zone", -1) == zi and not z._fake:
 				z.wake()
 
 
@@ -415,25 +418,49 @@ func _check_zone_monsters() -> void:
 			missing -= 1
 	if missing > 0 and root.has_meta("spawns"):
 		var spots: Array[Vector3] = root.get_meta("spawns")
-		for p in spots:
+		for i in spots.size():
 			if missing <= 0:
 				break
-			var wp := _origin + p
+			var wp := _origin + spots[i]
 			if wp.distance_to(player.global_position) > 6.0:
-				_spawn_one(_cz, wp)
+				_spawn_one(_cz, wp, _kind_for(_cz, i))
 				missing -= 1
 	if _must_clear(_cz):
 		for z in Zombie.active:
-			if z.get_meta("zone", -1) == _cz:
-				z.wake()
+			if z.get_meta("zone", -1) != _cz:
+				continue
+			# Les faux cadavres attendent qu'on s'approche (ou qu'on traîne).
+			if z._fake and z.global_position.distance_to(player.global_position) > 7.0 and _zone_time < 12.0:
+				continue
+			z.wake()
 
 
-func _spawn_one(zi: int, pos: Vector3) -> void:
+func _spawn_one(zi: int, pos: Vector3, kind: String) -> void:
 	var z := Pool.take(&"zombie") as Zombie
 	z.global_position = pos
 	z.rotation.y = randf() * TAU
 	z.set_meta("zone", zi)
 	z.set_meta("level", level)
+	z.set_kind(kind)
+
+
+## La sorte de monstre de la place n° i d'une zone : tirée au hasard selon
+## les proportions du niveau (ou de la zone), mais toujours la même.
+func _kind_for(zi: int, i: int) -> String:
+	var mix: Dictionary = _zones[zi].get("monstres", {})
+	if mix.is_empty():
+		mix = _lv.get("monstres", {"zombie": 1.0})
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%d/%d/%d" % [level, zi, i])
+	var total := 0.0
+	for k: String in mix:
+		total += float(mix[k])
+	var r := rng.randf() * total
+	for k: String in mix:
+		r -= float(mix[k])
+		if r <= 0.0:
+			return k
+	return "zombie"
 
 
 func _must_clear(zi: int) -> bool:
@@ -888,7 +915,7 @@ func _spawn_enemies(zi: int, serial: int, data: Dictionary) -> void:
 			want -= 1
 	var spots: Array[Vector3] = data["spawns"]
 	for i in mini(want, spots.size()):
-		_spawn_one(zi, _origin + spots[i])
+		_spawn_one(zi, _origin + spots[i], _kind_for(zi, i))
 
 
 func _on_zombie_killed(z: Zombie) -> void:

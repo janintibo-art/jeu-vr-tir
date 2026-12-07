@@ -81,7 +81,8 @@ jeu_vr_tir/
     world/gore.gd          sang, flaques, impacts
     player/player.gd       joueur VR ou écran
     player/gun.gd          pistolet hitscan
-    enemies/zombie.gd      mort-vivant
+    enemies/zombie.gd      monstres : zombie, faux cadavre, cracheur, colosse
+    enemies/crachat.gd     boule d'acide du cracheur
 ```
 
 ## Comment tester sur le PC
@@ -219,7 +220,7 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 6. ✱ **Énigmes** (v9, à valider) : leviers, clés à porter dans la main, symboles à aligner,
    plaques de pression. Portes verrouillées tant que l'énigme n'est pas résolue.
    Saisie d'objets à la main en VR.
-7. ⬜ **Monstres variés**, nouveaux à chaque niveau : rampant rapide, colosse
+7. ✱ **Monstres variés** (v10 : faux cadavre, cracheur, colosse ; rampant à faire), nouveaux à chaque niveau : rampant rapide, colosse
    lent et résistant, cracheur à distance, faux cadavre qui se relève.
    Vrais modèles 3D animés, avec des versions simplifiées (LOD) au loin.
 8. ⬜ **Boss final** : arène dédiée, plusieurs phases, points faibles à viser.
@@ -294,6 +295,28 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Mode test : le joueur résout les énigmes tout seul (va au levier, prend la
   clé, porte les pierres, tourne les symboles). Testé dans le cloud : les 3
   niveaux sont traversés sans erreur (3 essais).
+
+### 2026-12-07 — Monstres variés (v10)
+- Une seule réserve de monstres, un seul modèle (le zombie Meshy de Tibo),
+  une seule bibliothèque d'animations : la sorte change la taille, la couleur,
+  la force et le comportement (`Zombie.KINDS`). Pas de nouveau shader, pas de
+  mémoire en plus.
+  - **faux cadavre** : couché dans la pose de fin de sa chute, il ne réagit
+    pas aux tirs au loin ; il se relève (chute jouée à l'envers) quand on
+    passe à moins de 3 m, ou quand on lui tire dessus ;
+  - **cracheur** (verdâtre) : s'arrête entre 4,5 et 12 m quand il nous voit et
+    crache une boule d'acide en cloche (8 PV). La boule est déplacée par le
+    CPU avec un seul rayon par image, et vient d'une réserve de 8 ;
+  - **colosse** (1,4 fois plus grand, rougeâtre) : lent, 14 PV, un tir dans
+    la tête n'enlève que 4 PV, recule rarement, frappe à 25 PV.
+- Répartition (plan) : niveau 1 zombies + faux cadavres ; niveau 2 + cracheurs ;
+  niveau 3 + colosses ; l'arène du boss est pleine de colosses et de cracheurs.
+  La sorte de chaque place est tirée une fois pour toutes (même salle = mêmes
+  monstres si on revient).
+- Le **rampant** demande une animation de reptation (Mixamo, par ex.
+  « Zombie Crawl ») : à télécharger par Tibo comme les autres, puis à cuire.
+- Testé dans le cloud : les 3 niveaux traversés 2 fois sans erreur, photos
+  des 4 sortes vérifiées.
 
 ## Points d'attention
 
