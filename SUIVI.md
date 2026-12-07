@@ -224,6 +224,7 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
    lent et résistant, cracheur à distance, faux cadavre qui se relève.
    Vrais modèles 3D animés, avec des versions simplifiées (LOD) au loin.
 8. ✱ **Boss final** (v11 : le Gardien) : arène dédiée, plusieurs phases, points faibles à viser.
+8b. ✱ **Dehors après le boss** (v12 : niveau 4, les ruines et la verdure).
 9. ⬜ Sons (grognements, tirs, ambiance), munitions et rechargement à deux
    mains, menu, sauvegarde entre les niveaux.
 10. ⬜ Optimisation finale Quest 3 et `.apk` / `.exe` de sortie.
@@ -334,6 +335,25 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Mode test : le joueur vise les pustules puis la tête, garde ses distances
   sans sortir de l'arène. Testé dans le cloud : boss tué 3 fois sur 3, aucune
   erreur.
+
+### 2026-12-07 — Dehors : les ruines (v12)
+- Après le Gardien, un escalier remonte à la surface : **niveau 4, les
+  ruines** (cour effondrée, cloître, allée des tombes, chapelle sans toit).
+  Un levier dans le cloître ouvre le portail ; la chapelle doit être
+  nettoyée pour quitter le donjon. Puis le jeu recommence au niveau 1.
+- Nouveau style de zone `"ruines"` (donjon_builder.gd) : pas de plafond, murs
+  en blocs épais à hauteurs cassées (plus hauts autour des portes pour cacher
+  le battant levé), colonnes brisées, blocs de pierre tombés (`"blocs"`).
+- Verdure (`scripts/world/nature.gd`, tout fabriqué en code) : sol d'herbe
+  avec relief, arbres (tronc + feuillage bosselé), buissons, touffes d'herbe
+  en vrais brins (des centaines en 1 seul appel de dessin, cachées au-delà de
+  18 m), lierre sur les murs (alpha scissor, pas de transparence chère).
+- Ciel gris-vert brumeux (même couleur que la brume : rien à calculer),
+  soleil pâle (ombres sur PC seulement), une forêt de 150 grands arbres
+  autour des ruines en 2 MultiMesh. Les caves retrouvent leur noir ensuite.
+- Champs de niveau nouveaux : `dehors`, `ciel`, `brume`, `fin` (message en
+  sortant). Testé dans le cloud : niveau 3 → boss → ruines → retour au
+  niveau 1 sans erreur ; photos vérifiées.
 
 ## Points d'attention
 

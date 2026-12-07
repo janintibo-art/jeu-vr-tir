@@ -18,6 +18,8 @@ class_name DonjonBuilder
 const TILE := 2.5
 const WALL_T := 0.2
 const SUB := 4.0           # les grandes faces sont découpées en carrés de 4 m
+const RUIN_T := 0.5        # épaisseur des murs en ruine (vers l'intérieur)
+const GATE_H := 5.4        # hauteur des murs autour d'une porte, dehors (cache le battant levé)
 
 
 static func plan(inp: Dictionary, data: Dictionary) -> void:
@@ -31,17 +33,20 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 	var style: String = inp["style"]
 	var keep: Array = inp["keep"]
 	var boxes: Array = []
+	var ruines := style == "ruines"     # dehors : pas de plafond, murs cassés
 
 	# ---------- Sol, plafond, murs ----------
 	var sol := _new_surf()
 	var plafond := _new_surf()
 	var mur := _new_surf()
 	_grid(sol, x0, z0, x1, z1, 0.0, Vector3.UP, 1.0)
-	_grid(plafond, x0, z0, x1, z1, h, Vector3.DOWN, -1.0)
+	if not ruines:
+		_grid(plafond, x0, z0, x1, z1, h, Vector3.DOWN, -1.0)
 	var cx := (x0 + x1) * 0.5
 	var cz := (z0 + z1) * 0.5
 	boxes.append([Vector3(cx, -0.2, cz), Vector3(x1 - x0 + 0.4, 0.4, z1 - z0 + 0.4)])
-	boxes.append([Vector3(cx, h + 0.2, cz), Vector3(x1 - x0 + 0.4, 0.4, z1 - z0 + 0.4)])
+	if not ruines:
+		boxes.append([Vector3(cx, h + 0.2, cz), Vector3(x1 - x0 + 0.4, 0.4, z1 - z0 + 0.4)])
 
 	# 4 côtés : [fixe, de, à, le long de x ?, normale vers l'intérieur]
 	var sides := [
@@ -64,6 +69,13 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 		all_gaps.append(gaps)
 		var hw := DonjonPlan.DOOR_W * 0.5
 		var s: float = sd[1]
+		if ruines:
+			for g in gaps:
+				_ruin_wall(mur, boxes, rng, fixed, along_x, n, s, g - hw, gaps, h)
+				_ruin_piece(mur, boxes, fixed, along_x, n, g - hw, g + hw, DonjonPlan.DOOR_H, GATE_H)
+				s = g + hw
+			_ruin_wall(mur, boxes, rng, fixed, along_x, n, s, sd[2], gaps, h)
+			continue
 		for g in gaps:
 			_wall(mur, boxes, fixed, along_x, n, s, g - hw, 0.0, h)
 			_wall(mur, boxes, fixed, along_x, n, g - hw, g + hw, DonjonPlan.DOOR_H, h)  # linteau
@@ -88,7 +100,7 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 				pillar_pos.append(Vector3(px, 0, pz))
 				pz += step
 			px += step
-	elif style == "salle" and minf(w, d) >= 10.0:
+	elif (style == "salle" or ruines) and minf(w, d) >= 10.0:
 		# Deux rangées le long du grand côté, à 2,5 m des murs.
 		var long_x := w >= d
 		var length := w if long_x else d
@@ -100,8 +112,13 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 	for p in pillar_pos:
 		if _near_path(p, keep, 1.9):
 			continue
-		pillars.append(Transform3D(Basis.from_scale(Vector3(1, h, 1)), p + Vector3(0, h * 0.5, 0)))
-		boxes.append([p + Vector3(0, h * 0.5, 0), Vector3(0.6, h, 0.6)])
+		# Dehors : colonnes brisées à des hauteurs différentes.
+		var ph := rng.randf_range(0.8, h) if ruines else h
+		if ruines and rng.randf() < 0.2:
+			continue                      # colonne tombée : il n'en reste rien
+		pillars.append(Transform3D(Basis.from_scale(Vector3(1, ph, 1)), p + Vector3(0, ph * 0.5, 0)))
+		boxes.append([p + Vector3(0, ph * 0.5, 0), Vector3(0.6, ph, 0.6)])
+	data["ruines"] = ruines
 	data["pillars"] = _pack(pillars)
 	data["pillars_count"] = pillars.size()
 	var obstacles: Array[Vector3] = []
@@ -145,6 +162,18 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 			if kind == "caisses" and rng.randf() < 0.3:
 				var k2 := size.y * 0.7
 				deco.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(k2, k2, k2)), p + Vector3(0, size.y + k2 * 0.5, 0)))
+	elif kind == "blocs":
+		# Blocs de pierre tombés des murs, un peu partout.
+		for i in int(clampf(area / 22.0, 3.0, 16.0)):
+			var p := Vector3(rng.randf_range(x0 + 1.4, x1 - 1.4), 0, rng.randf_range(z0 + 1.4, z1 - 1.4))
+			if _near_path(p, keep, 1.8) or _near_any(p, obstacles, 1.6):
+				continue
+			var k := rng.randf_range(0.5, 1.1)
+			var size := Vector3(k * rng.randf_range(1.0, 1.9), k * rng.randf_range(0.5, 0.8), k)
+			var b := Basis(Vector3.UP, rng.randf_range(-0.2, 0.2)).scaled(size)
+			deco.append(Transform3D(b, p + Vector3(0, size.y * 0.45, 0)))
+			boxes.append([p + Vector3(0, size.y * 0.45, 0), size])
+			obstacles.append(p)
 	elif kind == "chaines":
 		# Chaînes qui pendent du plafond (pas de collision : on passe au travers).
 		for i in int(clampf(area / 10.0, 6.0, 40.0)):
@@ -159,7 +188,9 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 	var lamps: Array = []
 	var lamp_y := minf(h - 0.4, 4.2)
 	var spots: Array[Vector3] = []
-	if style == "couloir":
+	if ruines:
+		pass                              # dehors : la lumière vient du ciel
+	elif style == "couloir":
 		var long_x := w > d
 		var length := w if long_x else d
 		var count := maxi(1, int(round(length / 8.0)))
@@ -195,7 +226,7 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 		var bs := Basis.from_euler(Vector3(rng.randf() * 0.4, rng.randf() * TAU, rng.randf() * 0.4))
 		var k := rng.randf_range(0.4, 1.4)
 		var side := rng.randi_range(0, 3)
-		var inset := absf(rng.randfn(0.0, 0.6)) + 0.3
+		var inset := absf(rng.randfn(0.0, 0.6)) + 0.3 + (RUIN_T if ruines else 0.0)
 		var p := Vector3()
 		match side:
 			0: p = Vector3(rng.randf_range(x0 + 0.3, x1 - 0.3), 0, z0 + inset)
@@ -227,12 +258,16 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 			continue
 		var n: Vector3 = sd[4]
 		var k := rng.randf_range(0.6, 1.5)
-		var p := _side_point(sd[0], sd[3], along, rng.randf_range(0.4, 2.2)) + n * 0.011
+		var p := _side_point(sd[0], sd[3], along, rng.randf_range(0.4, 2.2)) + n * (0.011 + (RUIN_T if ruines else 0.0))
 		# Le quad de tache regarde vers +Y : on le tourne vers l'intérieur de la salle.
 		var b := Basis(Quaternion(Vector3.UP, n)).scaled(Vector3(k, 1, k * 0.6))
 		stains.append(Transform3D(b, p))
 	data["stains"] = _pack(stains)
 	data["stains_count"] = stains.size()
+
+	# ---------- Verdure (dehors) ----------
+	if ruines:
+		_nature(data, rng, x0, z0, x1, z1, keep, obstacles, boxes, sides, all_gaps)
 
 	# ---------- Places des zombies ----------
 	var spawns: Array[Vector3] = []
@@ -249,6 +284,143 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 	data["spawns"] = spawns
 	if inp.has("exit"):
 		data["exit"] = inp["exit"]
+
+
+# ---------- Dehors : verdure et murs en ruine ----------
+
+## Arbres (tronc + 3 boules de feuillage), buissons, touffes d'herbe et
+## lierre sur les murs. Tout part en MultiMesh ; seuls les troncs bloquent.
+static func _nature(data: Dictionary, rng: RandomNumberGenerator, x0: float, z0: float, x1: float, z1: float,
+		keep: Array, obstacles: Array[Vector3], boxes: Array, sides: Array, all_gaps: Array) -> void:
+	var area := (x1 - x0) * (z1 - z0)
+	var trunks: Array[Transform3D] = []
+	var crowns: Array[Transform3D] = []
+	var want := clampi(int(area / 70.0), 1, 6)
+	var tries := 0
+	while trunks.size() < want and tries < 60:
+		tries += 1
+		var p := Vector3(rng.randf_range(x0 + 2.0, x1 - 2.0), 0, rng.randf_range(z0 + 2.0, z1 - 2.0))
+		if _near_path(p, keep, 2.6) or _near_any(p, obstacles, 2.6):
+			continue
+		var ht := rng.randf_range(3.5, 6.0)
+		var k := rng.randf_range(0.9, 1.4)
+		var tilt := Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), rng.randf() * TAU, rng.randf_range(-0.08, 0.08)))
+		trunks.append(Transform3D(tilt.scaled(Vector3(k, ht, k)), p + Vector3(0, ht * 0.5, 0)))
+		boxes.append([p + Vector3(0, ht * 0.5, 0), Vector3(0.4 * k, ht, 0.4 * k)])
+		obstacles.append(p)
+		for c in 3:
+			var r := rng.randf_range(1.1, 1.9)
+			var cp := p + Vector3(rng.randf_range(-0.9, 0.9), ht + rng.randf_range(-0.4, 0.5), rng.randf_range(-0.9, 0.9))
+			crowns.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(r, r * 0.75, r)), cp))
+	data["trunks"] = _pack(trunks)
+	data["trunks_count"] = trunks.size()
+	data["crowns"] = _pack(crowns)
+	data["crowns_count"] = crowns.size()
+
+	# Buissons : surtout au pied des murs et autour des arbres.
+	var bushes: Array[Transform3D] = []
+	for i in int(clampf(area / 14.0, 4.0, 30.0)):
+		var p := Vector3()
+		if i % 3 == 0 and not trunks.is_empty():
+			var t: Vector3 = trunks[rng.randi_range(0, trunks.size() - 1)].origin
+			p = Vector3(t.x + rng.randf_range(-1.5, 1.5), 0, t.z + rng.randf_range(-1.5, 1.5))
+		else:
+			var inset := RUIN_T + rng.randf_range(0.4, 1.6)
+			match rng.randi_range(0, 3):
+				0: p = Vector3(rng.randf_range(x0 + 0.5, x1 - 0.5), 0, z0 + inset)
+				1: p = Vector3(rng.randf_range(x0 + 0.5, x1 - 0.5), 0, z1 - inset)
+				2: p = Vector3(x0 + inset, 0, rng.randf_range(z0 + 0.5, z1 - 0.5))
+				_: p = Vector3(x1 - inset, 0, rng.randf_range(z0 + 0.5, z1 - 0.5))
+		if _near_path(p, keep, 1.3):
+			continue
+		var k := rng.randf_range(0.45, 1.0)
+		bushes.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(k * 1.2, k * 0.8, k)), p + Vector3(0, k * 0.35, 0)))
+	data["bushes"] = _pack(bushes)
+	data["bushes_count"] = bushes.size()
+
+	# Herbe haute : des centaines de touffes, en un seul appel de dessin.
+	var grass: Array[Transform3D] = []
+	for i in int(clampf(area * 0.7, 60.0, 450.0)):
+		var p := Vector3(rng.randf_range(x0 + 0.6, x1 - 0.6), 0, rng.randf_range(z0 + 0.6, z1 - 0.6))
+		if _near_any(p, obstacles, 0.45):
+			continue
+		var k := rng.randf_range(0.6, 1.4)
+		grass.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(k, k * rng.randf_range(0.8, 1.3), k)), p))
+	data["grass"] = _pack(grass)
+	data["grass_count"] = grass.size()
+
+	# Lierre sur les murs (pas devant une porte).
+	var ivy: Array[Transform3D] = []
+	for i in rng.randi_range(4, 9):
+		var si := rng.randi_range(0, 3)
+		var sd: Array = sides[si]
+		var along: float = rng.randf_range(float(sd[1]) + 1.0, float(sd[2]) - 1.0)
+		var blocked := false
+		for g: float in all_gaps[si]:
+			if absf(along - g) < DonjonPlan.DOOR_W * 0.5 + 1.2:
+				blocked = true
+		if blocked:
+			continue
+		var n: Vector3 = sd[4]
+		var k := rng.randf_range(1.1, 1.8)
+		var p := _side_point(sd[0], sd[3], along, rng.randf_range(0.7, 2.4 - k * 0.5)) + n * (RUIN_T + 0.02)
+		var b := Basis(Quaternion(Vector3.UP, n)).scaled(Vector3(k * rng.randf_range(1.0, 1.6), 1, k))
+		ivy.append(Transform3D(b, p))
+	data["ivy"] = _pack(ivy)
+	data["ivy_count"] = ivy.size()
+
+
+## Un côté de mur en ruine, de "a" à "b" : des morceaux de 0,7 à 2 m, chacun
+## d'une hauteur différente (bord du haut cassé). Autour des portes, le mur
+## monte jusqu'à GATE_H pour cacher le battant levé.
+static func _ruin_wall(s: Surf, boxes: Array, rng: RandomNumberGenerator, fixed: float, along_x: bool, n: Vector3,
+		a: float, b: float, gaps: Array[float], h: float) -> void:
+	var hw := DonjonPlan.DOOR_W * 0.5
+	var x := a
+	while x < b - 0.01:
+		var e := minf(b, x + rng.randf_range(0.7, 2.0))
+		if b - e < 0.5:
+			e = b
+		var top := lerpf(2.6, h, pow(rng.randf(), 0.7))
+		for g in gaps:
+			if e > g - hw - 1.2 and x < g + hw + 1.2:
+				top = maxf(top, GATE_H + rng.randf_range(0.0, 0.5))
+		_ruin_piece(s, boxes, fixed, along_x, n, x, e, 0.0, top)
+		x = e
+
+
+## Un bloc de mur plein : de "a" à "b" le long du côté, de y0 à y1, épais de
+## RUIN_T vers l'intérieur. 5 faces (pas le dessous) + sa collision.
+static func _ruin_piece(s: Surf, boxes: Array, fixed: float, along_x: bool, n: Vector3,
+		a: float, b: float, y0: float, y1: float) -> void:
+	if b - a < 0.01 or y1 - y0 < 0.01:
+		return
+	var inner := fixed + (n.z if along_x else n.x) * RUIN_T
+	var c0 := minf(fixed, inner)
+	var c1 := maxf(fixed, inner)
+	var lo := Vector3(a, y0, c0) if along_x else Vector3(c0, y0, a)
+	var hi := Vector3(b, y1, c1) if along_x else Vector3(c1, y1, b)
+	_box_faces(s, lo, hi)
+	boxes.append([(lo + hi) * 0.5, hi - lo])
+
+
+static func _box_faces(s: Surf, lo: Vector3, hi: Vector3) -> void:
+	var faces := [
+		[Vector3.UP, [Vector3(lo.x, hi.y, lo.z), Vector3(hi.x, hi.y, lo.z), Vector3(hi.x, hi.y, hi.z), Vector3(lo.x, hi.y, hi.z)]],
+		[Vector3.LEFT, [Vector3(lo.x, lo.y, lo.z), Vector3(lo.x, lo.y, hi.z), Vector3(lo.x, hi.y, hi.z), Vector3(lo.x, hi.y, lo.z)]],
+		[Vector3.RIGHT, [Vector3(hi.x, lo.y, lo.z), Vector3(hi.x, lo.y, hi.z), Vector3(hi.x, hi.y, hi.z), Vector3(hi.x, hi.y, lo.z)]],
+		[Vector3.FORWARD, [Vector3(lo.x, lo.y, lo.z), Vector3(hi.x, lo.y, lo.z), Vector3(hi.x, hi.y, lo.z), Vector3(lo.x, hi.y, lo.z)]],
+		[Vector3.BACK, [Vector3(lo.x, lo.y, hi.z), Vector3(hi.x, lo.y, hi.z), Vector3(hi.x, hi.y, hi.z), Vector3(lo.x, hi.y, hi.z)]],
+	]
+	for f: Array in faces:
+		var n: Vector3 = f[0]
+		var c: Array[Vector3] = []
+		c.assign(f[1])
+		var t := Vector3.RIGHT if n == Vector3.UP else Vector3.UP.cross(n)
+		var uv: Array[Vector2] = []
+		for p in c:
+			uv.append((Vector2(p.x, p.z) if n == Vector3.UP else Vector2(p.dot(t), -p.y)) / TILE)
+		_quad(s, c, n, t, 1.0, uv)
 
 
 # ---------- Outils de géométrie ----------

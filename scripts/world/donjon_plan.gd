@@ -1,5 +1,5 @@
 class_name DonjonPlan
-## Le plan du donjon, écrit à la main : 3 niveaux de salles et de couloirs.
+## Le plan du donjon, écrit à la main : 3 niveaux sous terre, puis les ruines dehors.
 ##
 ## Coordonnées en mètres, vues de dessus : x vers la droite, z vers le bas
 ## (on avance vers les z négatifs, comme dans le couloir du prototype).
@@ -12,13 +12,18 @@ class_name DonjonPlan
 ##   nom      nom affiché dans le journal
 ##   r        rectangle [x0, z0, x1, z1]
 ##   h        hauteur sous plafond (m)
-##   style    "couloir", "salle" ou "arene" (décor, lampes, piliers)
+##   style    "couloir", "salle", "arene" (décor, lampes, piliers)
+##            ou "ruines" (dehors : pas de plafond, murs cassés, verdure)
 ##   deco     "", "caisses", "cercueils", "chaines" (objets le long des murs)
+##            ou "blocs" (pierres tombées, un peu partout)
 ##   zombies  nombre de monstres qui y dorment
 ##   monstres (facultatif) proportions de sortes de monstres pour cette zone
 ##   boss     (facultatif) [x, z] : le Gardien attend ici (voir boss.gd)
 ##
 ## Champs d'un niveau :
+##   dehors   (facultatif) true : ciel brumeux, soleil, forêt autour
+##   ciel     couleur du ciel et de la brume (dehors)
+##   fin      (facultatif) message quand on quitte le niveau par la sortie
 ##   monstres proportions des sortes de monstres (voir Zombie.KINDS) :
 ##            zombie, cadavre (faux mort qui se relève), cracheur, colosse
 ##   sortie   {"zone", "x", "z", "vider": [zones à nettoyer avant de pouvoir sortir]}
@@ -154,6 +159,7 @@ static func niveaux() -> Array:
 			],
 			# La sortie s'ouvre quand le Gardien (le boss) et ses gardes sont morts.
 			"sortie": {"zone": "I", "x": -26, "z": -96, "vider": ["I"]},
+			"fin": "Le Gardien est mort.\nUn escalier remonte vers la surface...",
 			"enigmes": [
 				{"type": "fresque", "id": "fr1", "zone": "C", "x": -6, "z": -21, "de": "sym1",
 					"texte": "dans cet ordre, les morts te laisseront passer"},
@@ -161,6 +167,39 @@ static func niveaux() -> Array:
 					"code": [1, 3, 2], "depart": [0, 0, 0]},
 				{"type": "cle", "id": "cle2", "zone": "G", "x": -29, "z": -39.5,
 					"message": "Une clé noire, froide comme la mort."},
+			],
+		},
+		{
+			"nom": "Niveau 4 : les ruines",
+			"dehors": true,
+			"ciel": Color(0.3, 0.34, 0.35),
+			"brume": 0.035,
+			"teinte": Color(0.85, 0.9, 0.82),
+			"ambiance": Color(0.55, 0.62, 0.62),
+			"coureurs": 0.35,
+			"monstres": {"zombie": 0.45, "cadavre": 0.15, "cracheur": 0.2, "colosse": 0.2},
+			"depart": Vector3(0, 0, -1.5),
+			"zones": {
+				"A": {"nom": "Sortie du souterrain", "r": [-4, -8, 4, 0], "h": 4.0, "style": "ruines", "deco": "", "zombies": 0},
+				"B": {"nom": "Cour effondrée", "r": [-12, -30, 12, -8], "h": 4.5, "style": "ruines", "deco": "blocs", "zombies": 5},
+				"C": {"nom": "Cloître", "r": [-10, -50, 10, -30], "h": 5.0, "style": "ruines", "deco": "blocs", "zombies": 5},
+				"D": {"nom": "Allée des tombes", "r": [-3, -64, 3, -50], "h": 3.6, "style": "ruines", "deco": "blocs", "zombies": 2},
+				"E": {"nom": "Chapelle sans toit", "r": [-14, -90, 14, -64], "h": 5.0, "style": "ruines", "deco": "blocs", "zombies": 7,
+					"monstres": {"colosse": 0.35, "cracheur": 0.25, "zombie": 0.4}},
+			},
+			"portes": [
+				["A", "B", 0, -8],
+				["B", "C", 0, -30],
+				["C", "D", 0, -50, {"verrous": ["lev3"],
+					"indice": "Le portail est bloqué.\nUn levier, quelque part dans le cloître..."}],
+				["D", "E", 0, -64],
+			],
+			# La dernière sortie : quand la chapelle est nettoyée.
+			"sortie": {"zone": "E", "x": 0, "z": -86, "vider": ["E"]},
+			"fin": "Tu as quitté le donjon.\nTu as survécu !",
+			"enigmes": [
+				{"type": "levier", "id": "lev3", "zone": "C", "x": 10, "z": -44,
+					"message": "Le portail grince au bout du cloître..."},
 			],
 		},
 	]

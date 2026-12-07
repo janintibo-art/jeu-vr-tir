@@ -59,8 +59,10 @@ var _log_t := 0.0
 var enigmes: Enigmes
 var _zone_time := 0.0
 var _boss: Boss
-var _boss_state := {}       # phase et points de vie du boss, gardés entre deux chargements        # temps passé dans la zone actuelle
+var _boss_state := {}       # phase et points de vie du boss, gardés entre deux chargements
 var _check_t := 0.0
+var _outside: Node3D         # dehors : forêt lointaine + soleil (un niveau "dehors" seulement)
+var _env_default := {}       # réglages de l'ambiance des caves, remis en quittant le dehors
 
 # Ressources partagées par toutes les salles.
 static var _door_panel: BoxMesh
@@ -150,8 +152,7 @@ func start_level(index: int) -> void:
 	_load_level()
 	_setup_level_materials()
 	Zombie.run_chance = float(_lv.get("coureurs", 0.15))
-	if environment:
-		environment.ambient_light_color = _lv.get("ambiance", Color(0.35, 0.22, 0.2))
+	_setup_sky()
 	var start: Vector3 = _origin + (_lv["depart"] as Vector3)
 	player.frozen = true
 	player.velocity = Vector3.ZERO
@@ -271,6 +272,105 @@ func _setup_level_materials() -> void:
 	p.uv1_world_triplanar = true
 	p.albedo_color = Kit.mat_pillar.albedo_color * tint
 	_mats["pilier"] = p
+	if _lv.get("dehors", false):
+		# Dehors : sol d'herbe, murs en vieille pierre moussue.
+		Nature.init()
+		_mats["sol"] = Nature.mat_grass_floor
+		var stone := Kit.mat_ceiling.duplicate() as StandardMaterial3D
+		stone.uv1_scale = Vector3.ONE
+		stone.albedo_color = Color(0.4, 0.42, 0.37) * tint
+		_mats["mur"] = stone
+		var col := stone.duplicate() as StandardMaterial3D
+		col.uv1_triplanar = true
+		col.uv1_world_triplanar = true
+		col.uv1_scale = Vector3(0.4, 0.4, 0.4)
+		_mats["pilier"] = col
+
+
+## L'ambiance du niveau : noir des caves, ou ciel brumeux du dehors avec un
+## soleil pâle et une forêt tout autour (dessinée une fois pour tout le niveau).
+func _setup_sky() -> void:
+	if _outside:
+		_outside.queue_free()
+		_outside = null
+	if environment == null:
+		return
+	if _env_default.is_empty():
+		_env_default = {
+			"bg": environment.background_color, "fog": environment.fog_light_color,
+			"density": environment.fog_density, "ambient": environment.ambient_light_energy,
+		}
+	environment.ambient_light_color = _lv.get("ambiance", Color(0.35, 0.22, 0.2))
+	if not _lv.get("dehors", false):
+		environment.background_color = _env_default["bg"]
+		environment.fog_light_color = _env_default["fog"]
+		environment.fog_density = _env_default["density"]
+		environment.ambient_light_energy = _env_default["ambient"]
+		return
+	var sky: Color = _lv.get("ciel", Color(0.3, 0.34, 0.36))
+	environment.background_color = sky
+	environment.fog_light_color = sky
+	environment.fog_density = float(_lv.get("brume", 0.035))
+	environment.ambient_light_energy = 0.45
+	_outside = Node3D.new()
+	_outside.name = "Dehors"
+	add_child(_outside)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-32, 35, 0)
+	sun.light_color = Color(0.85, 0.88, 0.95)
+	sun.light_energy = 0.85
+	# Ombres du soleil : seulement sur PC (trop cher sur Quest).
+	sun.shadow_enabled = not Perf.is_quest
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 30.0
+	_outside.add_child(sun)
+	_build_forest()
+
+
+## Les grands arbres autour des ruines : on les voit par-dessus les murs,
+## à moitié noyés dans la brume. 2 MultiMesh pour toute la forêt.
+func _build_forest() -> void:
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for zn: Dictionary in _zones:
+		lo = Vector2(minf(lo.x, zn["x0"]), minf(lo.y, zn["z0"]))
+		hi = Vector2(maxf(hi.x, zn["x1"]), maxf(hi.y, zn["z1"]))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242 + level
+	var trunks: Array[Transform3D] = []
+	var crowns: Array[Transform3D] = []
+	var margin := 26.0
+	var tries := 0
+	while trunks.size() < 150 and tries < 2000:
+		tries += 1
+		var p := Vector3(rng.randf_range(lo.x - margin, hi.x + margin), 0, rng.randf_range(lo.y - margin, hi.y + margin))
+		var clear := true
+		for zn: Dictionary in _zones:
+			if p.x > zn["x0"] - 4.5 and p.x < zn["x1"] + 4.5 and p.z > zn["z0"] - 4.5 and p.z < zn["z1"] + 4.5:
+				clear = false
+				break
+		if not clear:
+			continue
+		var ht := rng.randf_range(7.0, 13.0)
+		var k := rng.randf_range(1.8, 3.0)
+		trunks.append(Transform3D(Basis.from_scale(Vector3(k, ht, k)), p + Vector3(0, ht * 0.5 - 1.0, 0)))
+		for c in 3:
+			var r := rng.randf_range(2.4, 4.2)
+			var cp := p + Vector3(rng.randf_range(-1.5, 1.5), ht - 1.0 + rng.randf_range(-1.0, 1.2), rng.randf_range(-1.5, 1.5))
+			crowns.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(r, r * 0.8, r)), cp))
+	for pair: Array in [[Nature.mesh_trunk, trunks], [Nature.mesh_crown, crowns]]:
+		var list: Array[Transform3D] = []
+		list.assign(pair[1])
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = pair[0]
+		mm.instance_count = list.size()
+		mm.buffer = DonjonBuilder._pack(list)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.position = _origin
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_outside.add_child(mmi)
 
 
 # =====================================================================
@@ -610,10 +710,13 @@ func _next_level() -> void:
 	player.frozen = true
 	await player.fade(1.0, 0.8)
 	var last := level >= _levels.size() - 1
-	if last:
-		print("[Donjon] Fin du donjon : le Gardien est vaincu !")
-		player.message("Le Gardien est mort.\nTu as vaincu le donjon !", 5.0)
+	var fin: String = _lv.get("fin", "")
+	if fin != "":
+		print("[Donjon] %s" % fin.replace("\n", " "))
+		player.message(fin, 5.0)
 		await get_tree().create_timer(5.0).timeout
+	if last:
+		print("[Donjon] Fin du donjon : retour au début.")
 	start_level(0 if last else level + 1)
 	_busy = false
 	await player.fade(0.0, 0.8)
@@ -672,6 +775,8 @@ func _on_planned(zi: int, serial: int, data: Dictionary, prio: int) -> void:
 		Streamer.queue_build(_build_exit.bind(zi, serial, data), prio + 3)
 	Streamer.queue_build(_build_scatter.bind(zi, serial, Kit.mesh_debris, data["debris"], data["debris_count"], 35.0), prio + 1)
 	Streamer.queue_build(_build_scatter.bind(zi, serial, Kit.mesh_stain, data["stains"], data["stains_count"], 25.0), prio + 1)
+	if data.get("ruines", false):
+		Streamer.queue_build(_build_nature.bind(zi, serial, data), prio + 2)
 	Streamer.queue_build(_build_enigmes.bind(zi, serial), prio + 2)
 	Streamer.queue_build(_mark_built.bind(zi, serial), prio)
 	# Les zombies en dernier : la réserve a eu le temps de se remplir.
@@ -770,14 +875,30 @@ func _build_objects(zi: int, serial: int, data: Dictionary) -> void:
 	var root := _root_for(zi, serial)
 	if root == null:
 		return
-	_multimesh(root, _mesh_pillar, data["pillars"], data["pillars_count"], 45.0, _mats["pilier"])
+	var pillar: Mesh = Nature.mesh_column if data.get("ruines", false) else _mesh_pillar
+	_multimesh(root, pillar, data["pillars"], data["pillars_count"], 45.0, _mats["pilier"])
 	var deco_mesh: Mesh = null
 	match String(data["deco_kind"]):
 		"caisses": deco_mesh = _mesh_crate
 		"cercueils": deco_mesh = _mesh_coffin
 		"chaines": deco_mesh = _mesh_chain
+		"blocs": deco_mesh = Nature.mesh_block
 	if deco_mesh:
-		_multimesh(root, deco_mesh, data["deco"], data["deco_count"], 35.0, null)
+		var deco_mat: Material = _mats["pilier"] if data["deco_kind"] == "blocs" else null
+		_multimesh(root, deco_mesh, data["deco"], data["deco_count"], 35.0, deco_mat)
+
+
+## Dehors : arbres, buissons, herbe et lierre. Seuls les arbres font de
+## l'ombre ; l'herbe disparaît au-delà de 18 m (on ne la verrait plus).
+func _build_nature(zi: int, serial: int, data: Dictionary) -> void:
+	var root := _root_for(zi, serial)
+	if root == null:
+		return
+	_multimesh(root, Nature.mesh_trunk, data["trunks"], data["trunks_count"], 70.0, null)
+	_multimesh(root, Nature.mesh_crown, data["crowns"], data["crowns_count"], 70.0, null)
+	_build_scatter(zi, serial, Nature.mesh_bush, data["bushes"], data["bushes_count"], 40.0)
+	_build_scatter(zi, serial, Nature.mesh_grass, data["grass"], data["grass_count"], 18.0)
+	_build_scatter(zi, serial, Nature.mesh_ivy, data["ivy"], data["ivy_count"], 30.0)
 
 
 func _multimesh(root: Node3D, mesh: Mesh, buffer: PackedFloat32Array, count: int, view: float, mat: Material) -> void:
@@ -984,6 +1105,9 @@ func _unload_all() -> void:
 	if _boss:
 		_boss.queue_free()
 		_boss = null
+	if _outside:
+		_outside.queue_free()
+		_outside = null
 	_cz = -1
 
 

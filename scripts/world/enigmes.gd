@@ -235,7 +235,9 @@ func _wall_spot(d: Dictionary) -> Array:
 		[absf(p.z - zn["z1"]), Vector3(p.x, 0, zn["z1"]), Vector3.FORWARD],
 	]
 	cands.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	return [cands[0][1], cands[0][2]]
+	# Dehors, les murs en ruine sont épais : on pose l'objet sur leur face.
+	var inset := DonjonBuilder.RUIN_T if zn["style"] == "ruines" else 0.0
+	return [(cands[0][1] as Vector3) + (cands[0][2] as Vector3) * inset, cands[0][2]]
 
 
 ## Repère local : +Z = vers l'intérieur de la salle.
