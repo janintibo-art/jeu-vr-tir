@@ -454,3 +454,13 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Kit.photo(nom, répétitions, teinte) : charge couleur/normal/rugosité, ou null si absent (le jeu garde alors les textures fabriquées en code).
 - Utilisées pour : murs, sol et plafond de l'asile ; sol d'herbe et murs/colonnes en pierre dehors ; écorce des arbres ; portes en fer rouillé (tous les niveaux) ; caisses et tables en bois.
 - La branche textures-photo peut être supprimée une fois la v21 poussée sur main.
+
+## v22 (2026-12-07) : niveau 6, le laboratoire secret (choix de Tibo)
+
+- Après l'asile (« Sous le pavillon, un escalier de service descend vers un laboratoire secret... ») : niveau 6, 11 zones. Escalier de service, sas de décontamination (lumière orange), hall avec paillasses, salle des serveurs (lumière bleue, disjoncteur), animalerie (cages, chiens), salle des cuves (lumière verte, cuves avec des corps), couloir et salle de confinement (lumière rouge, boss).
+- scripts/world/labo.gd (class Labo, préparé au lancement) : murs en béton (texture photo), dalles techniques en métal avec rivets (fabriquées en code, avec relief), piliers en acier rouillé. Meubles : "cuves" (liquide vert transparent et lumineux, corps dedans), "cages", "paillasses", "serveurs" (voyants).
+- Lumière par zone : champ de zone "lumiere".
+- Boss paramétrable par niveau (boss_nom, boss_peau, boss_lueur, boss_rage) : niveau 3 = le Gardien, niveau 6 = le Patient zéro (peau verdâtre, lueur verte).
+- Énigmes : levier lev6 (courant de l'aile ouest) dans la salle des serveurs ; badge cle6 à l'animalerie pour le couloir des cuves ; la salle des cuves doit être vidée.
+- Bench plus malin : il résout les énigmes en chaîne (le badge est derrière la porte du levier) et va chercher les derniers monstres d'une salle à vider.
+- Testé : niveau 6 en entier (boss tué, sortie), sans erreur ; photos vérifiées en réglage Quest.

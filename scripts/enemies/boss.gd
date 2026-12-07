@@ -26,6 +26,11 @@ const HEAD_HP := 20
 const GRAVITY := 9.8
 
 static var current: Boss
+# Le boss change selon le niveau (champ "boss_nom", "boss_peau", "boss_lueur").
+static var titre := "Le Gardien"
+static var peau := Color(0.55, 0.42, 0.45)
+static var lueur := Color(0.06, 0.0, 0.0)
+static var rage := Color(0.25, 0.0, 0.0)
 static var _mat_skin: StandardMaterial3D
 static var _mat_weak: StandardMaterial3D
 static var _mesh_weak: SphereMesh
@@ -145,11 +150,10 @@ func _build_model() -> void:
 		mi.visibility_range_end = 0.0
 		if _mat_skin == null and mi.material_override is StandardMaterial3D:
 			_mat_skin = (mi.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
-			_mat_skin.albedo_color = Color(0.55, 0.42, 0.45)
 			_mat_skin.emission_enabled = true
-			_mat_skin.emission = Color(0.06, 0.0, 0.0)
 		if _mat_skin:
-			_mat_skin.emission = Color(0.06, 0.0, 0.0)
+			_mat_skin.albedo_color = peau
+			_mat_skin.emission = lueur
 			mi.material_override = _mat_skin
 	# Points faibles accrochés aux os (poitrine, avant-bras, tête).
 	var skel: Skeleton3D = null
@@ -227,7 +231,7 @@ func _build_bar() -> void:
 	_bar_fill.mesh = fm
 	_bar_root.add_child(_bar_fill)
 	var label := Label3D.new()
-	label.text = "LE GARDIEN"
+	label.text = titre.to_upper()
 	label.font_size = 48
 	label.pixel_size = 0.006
 	label.outline_size = 10
@@ -294,7 +298,7 @@ func _physics_process(delta: float) -> void:
 	if not _roared:
 		_roared = true
 		Sons.play(&"mort", global_position + Vector3(0, 4, 0), 8.0, 0.0)
-		p.message("LE GARDIEN s'éveille !\nCrevez ses pustules lumineuses.", 4.0)
+		p.message(titre.to_upper() + " s'éveille !\nCrevez ses pustules lumineuses.", 4.0)
 	var to := p.global_position - global_position
 	to.y = 0.0
 	var dist := to.length()
@@ -381,7 +385,7 @@ func _summon() -> void:
 		z.set_kind("zombie")
 		z.wake()
 	Sons.play(&"grogne", global_position + Vector3(0, 4, 0), 8.0, 0.0)
-	donjon.player.message("Le Gardien appelle ses morts !", 2.5)
+	donjon.player.message(titre + " appelle ses morts !", 2.5)
 
 
 ## Tir sur le corps : rien (phase 1 et 2), juste un indice.
@@ -433,12 +437,12 @@ func _enter_phase_2(fx: bool) -> void:
 	phase = 2
 	_head.collision_layer = 4
 	_head.mesh.visible = true
-	_mat_skin.emission = Color(0.25, 0.0, 0.0)
+	_mat_skin.emission = rage
 	if fx:
 		_busy_t = _play("HitRecieve", 0.5)
 		_summon_cd = 5.0
 		Sons.play(&"mort", global_position + Vector3(0, 4, 0), 10.0, 0.0)
-		donjon.player.message("Le Gardien entre en rage !\nVisez sa tête !", 4.0)
+		donjon.player.message(titre + " entre en rage !\nVisez sa tête !", 4.0)
 	save_state()
 
 
@@ -453,7 +457,7 @@ func _die() -> void:
 	Sons.play(&"mort", global_position + Vector3(0, 4, 0), 10.0, 0.0)
 	_play("Death" if _names.has("Death") else "Death2", 0.6)
 	save_state()
-	donjon.player.message("Le Gardien s'effondre !", 4.0)
+	donjon.player.message(titre + " s'effondre !", 4.0)
 	# Les morts qu'il avait appelés tombent avec lui.
 	for z in Zombie.active.duplicate():
 		if z.get_meta("zone", -1) == -2:

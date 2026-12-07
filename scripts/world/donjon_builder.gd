@@ -179,7 +179,7 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 		_graves(data, deco, rng, x0, z0, x1, z1, keep, obstacles, boxes)
 	elif kind == "maisons":
 		_houses(deco, rng, x0, z0, x1, z1, keep, obstacles, boxes)
-	elif Asile.KINDS.has(kind):
+	elif Asile.KINDS.has(kind) or Labo.KINDS.has(kind):
 		_furniture(kind, deco, rng, x0, z0, x1, z1, keep, obstacles, boxes)
 	elif kind == "chaines":
 		# Chaînes qui pendent du plafond (pas de collision : on passe au travers).
@@ -502,10 +502,12 @@ static func _houses(deco: Array[Transform3D], rng: RandomNumberGenerator, x0: fl
 ## renversés). Les meubles ont leur origine au sol ; leur long côté suit z.
 static func _furniture(kind: String, deco: Array[Transform3D], rng: RandomNumberGenerator, x0: float, z0: float,
 		x1: float, z1: float, keep: Array, obstacles: Array[Vector3], boxes: Array) -> void:
-	var size: Vector3 = Asile.SIZES[kind]
+	var size: Vector3 = Asile.SIZES[kind] if Asile.SIZES.has(kind) else Labo.SIZES[kind]
 	var spots: Array = []          # [position, axe du long côté]
-	if kind == "lits" or kind == "baignoires":
-		var step := 1.5 if kind == "lits" else 2.4
+	# Pas entre deux meubles posés contre le mur.
+	var wall_step := {"lits": 1.5, "baignoires": 2.4, "serveurs": 0.68, "cages": 1.4}
+	if wall_step.has(kind):
+		var step: float = wall_step[kind]
 		var out := size.z * 0.5 + 0.05 if kind == "lits" else size.x * 0.5 + 0.1
 		for sd: Array in [[Vector3(0, 0, z0), Vector3(0, 0, 1), true], [Vector3(0, 0, z1), Vector3(0, 0, -1), true],
 				[Vector3(x0, 0, 0), Vector3(1, 0, 0), false], [Vector3(x1, 0, 0), Vector3(-1, 0, 0), false]]:
@@ -517,19 +519,21 @@ static func _furniture(kind: String, deco: Array[Transform3D], rng: RandomNumber
 				var base: Vector3 = sd[0]
 				var p := Vector3(t, 0, base.z) if sd[2] else Vector3(base.x, 0, t)
 				p += n * out
-				# Lit : la tête contre le mur. Baignoire : couchée le long du mur.
-				var axis := n if kind == "lits" else Vector3(n.z, 0, n.x)
+				# Lit : la tête contre le mur. Les autres : couchés le long du mur,
+				# leur face avant (+x) tournée vers la salle.
+				var axis := n if kind == "lits" else n.cross(Vector3.UP)
 				spots.append([p, axis])
 				t += step
-	elif kind == "tables":
-		# Rangées perpendiculaires au grand côté, serrées (2,2 m entre tables).
+	elif kind == "tables" or kind == "paillasses" or kind == "cuves":
+		# En rangées au milieu de la salle.
+		var g: Vector2 = {"tables": Vector2(2.2, 3.0), "paillasses": Vector2(2.6, 3.4), "cuves": Vector2(3.2, 3.2)}[kind]
 		var px := x0 + 2.0
 		while px <= x1 - 2.0:
 			var pz := z0 + 2.6
 			while pz <= z1 - 2.4:
 				spots.append([Vector3(px, 0, pz), Vector3(0, 0, 1)])
-				pz += 3.0
-			px += 2.2
+				pz += g.y
+			px += g.x
 	else:
 		for i in int(clampf((x1 - x0) * (z1 - z0) / 16.0, 2.0, 9.0)):
 			var p := Vector3(rng.randf_range(x0 + 1.0, x1 - 1.0), 0, rng.randf_range(z0 + 1.0, z1 - 1.0))

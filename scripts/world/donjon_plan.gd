@@ -18,6 +18,8 @@ class_name DonjonPlan
 ##   deco     "", "caisses", "cercueils", "chaines" (objets le long des murs)
 ##            ou "blocs" (pierres tombées, un peu partout)
 ##            asile : "lits", "baignoires", "tables", "fauteuils", "brancards"
+##            labo : "cuves", "cages", "paillasses", "serveurs"
+##   lumiere  (facultatif) couleur des lampes de cette zone
 ##   zombies  nombre de monstres qui y dorment
 ##   monstres (facultatif) proportions de sortes de monstres pour cette zone
 ##   boss     (facultatif) [x, z] : le Gardien attend ici (voir boss.gd)
@@ -26,6 +28,8 @@ class_name DonjonPlan
 ##   dehors   (facultatif) true : ciel brumeux, soleil, forêt autour
 ##   ciel     couleur du ciel et de la brume (dehors)
 ##   asile    (facultatif) true : faïence, damier, néons froids (voir asile.gd)
+##   labo     (facultatif) true : béton, dalles techniques, acier (voir labo.gd)
+##   boss_nom, boss_peau, boss_lueur, boss_rage : le boss de ce niveau (boss.gd)
 ##   lumiere  (facultatif) couleur des lampes ; pannes : part des lampes qui clignotent
 ##   fin      (facultatif) message quand on quitte le niveau par la sortie
 ##   monstres proportions des sortes de monstres (voir Zombie.KINDS) :
@@ -279,7 +283,7 @@ static func niveaux() -> Array:
 				["K", "L", 0, -102],
 			],
 			"sortie": {"zone": "L", "x": 0, "z": -117, "vider": ["L"]},
-			"fin": "Tu t'es échappé de l'asile.\nTu as survécu !",
+			"fin": "Sous le pavillon, un escalier de service\ndescend vers un laboratoire secret...",
 			"enigmes": [
 				{"type": "cle", "id": "cle5", "zone": "F", "x": 36.5, "z": -66,
 					"message": "La clé de l'infirmière, poisseuse de sang."},
@@ -292,6 +296,68 @@ static func niveaux() -> Array:
 				{"type": "ecrit", "id": "ec3", "zone": "D", "x": 12, "z": -53.5, "texte": "NE MANGEZ PAS", "taille": 90},
 				{"type": "ecrit", "id": "ec4", "zone": "J", "x": -9, "z": -80, "texte": "LE DOCTEUR\nN'EST JAMAIS PARTI", "taille": 80},
 				{"type": "ecrit", "id": "ec5", "zone": "L", "x": 10, "z": -110, "texte": "PERSONNE NE SORT"},
+			],
+		},
+		{
+			"nom": "Niveau 6 : le laboratoire",
+			"labo": true,
+			"teinte": Color(1.0, 1.0, 1.0),
+			"ambiance": Color(0.38, 0.44, 0.48),
+			"lumiere": Color(0.85, 0.97, 1.0),
+			"pannes": 0.3,
+			"coureurs": 0.35,
+			"monstres": {"zombie": 0.35, "cadavre": 0.15, "cracheur": 0.2, "colosse": 0.15, "chien": 0.15},
+			"boss_nom": "Le Patient zéro",
+			"boss_peau": Color(0.42, 0.52, 0.4),
+			"boss_lueur": Color(0.02, 0.12, 0.03),
+			"boss_rage": Color(0.06, 0.4, 0.08),
+			"depart": Vector3(0, 0, -1.5),
+			"zones": {
+				"A": {"nom": "Escalier de service", "r": [-3, -6, 3, 0], "h": 3.5, "style": "salle", "deco": "", "zombies": 0},
+				"B": {"nom": "Sas de décontamination", "r": [-1.5, -14, 1.5, -6], "h": 3.0, "style": "couloir", "deco": "", "zombies": 0,
+					"lumiere": Color(1.0, 0.55, 0.2)},
+				"C": {"nom": "Hall du laboratoire", "r": [-10, -30, 10, -14], "h": 5.0, "style": "salle", "deco": "paillasses", "zombies": 5},
+				"D": {"nom": "Couloir technique", "r": [10, -23.5, 24, -20.5], "h": 3.2, "style": "couloir", "deco": "", "zombies": 1},
+				"E": {"nom": "Salle des serveurs", "r": [24, -32, 34, -12], "h": 3.5, "style": "salle", "deco": "serveurs", "zombies": 4,
+					"lumiere": Color(0.5, 0.75, 1.0)},
+				"F": {"nom": "Couloir de l'animalerie", "r": [-24, -23.5, -10, -20.5], "h": 3.2, "style": "couloir", "deco": "", "zombies": 1},
+				"G": {"nom": "Animalerie", "r": [-36, -34, -24, -10], "h": 4.0, "style": "salle", "deco": "cages", "zombies": 6,
+					"monstres": {"chien": 0.6, "zombie": 0.25, "cracheur": 0.15}},
+				"H": {"nom": "Couloir des cuves", "r": [-1.5, -44, 1.5, -30], "h": 3.2, "style": "couloir", "deco": "", "zombies": 1},
+				# Les cuves vertes : la lumière vient surtout du liquide.
+				"I": {"nom": "Salle des cuves", "r": [-12, -64, 12, -44], "h": 6.0, "style": "salle", "deco": "cuves", "zombies": 7,
+					"lumiere": Color(0.45, 1.0, 0.55), "monstres": {"cadavre": 0.35, "zombie": 0.3, "colosse": 0.2, "cracheur": 0.15}},
+				"J": {"nom": "Couloir du confinement", "r": [-1.5, -76, 1.5, -64], "h": 3.2, "style": "couloir", "deco": "", "zombies": 0,
+					"lumiere": Color(1.0, 0.2, 0.12)},
+				"K": {"nom": "Salle de confinement", "r": [-14, -102, 14, -76], "h": 9.0, "style": "arene", "deco": "serveurs", "zombies": 3,
+					"boss": [0, -90], "lumiere": Color(1.0, 0.3, 0.2),
+					"monstres": {"colosse": 0.4, "cracheur": 0.3, "chien": 0.3}},
+			},
+			"portes": [
+				["A", "B", 0, -6],
+				["B", "C", 0, -14],
+				["C", "D", 10, -22],
+				["D", "E", 24, -22],
+				["C", "F", -10, -22, {"verrous": ["lev6"],
+					"indice": "Plus de courant dans cette aile.\nLe disjoncteur doit être à la salle des serveurs."}],
+				["F", "G", -24, -22],
+				["C", "H", 0, -30, {"verrous": ["cle6"],
+					"indice": "Accès réservé au personnel.\nIl faut un badge. Quelqu'un l'a perdu à l'animalerie."}],
+				["H", "I", 0, -44],
+				["I", "J", 0, -64, {"vider": ["I"]}],
+				["J", "K", 0, -76],
+			],
+			"sortie": {"zone": "K", "x": 0, "z": -99, "vider": ["K"]},
+			"fin": "Le Patient zéro est mort. L'infection s'arrête ici.\nTu as survécu !",
+			"enigmes": [
+				{"type": "levier", "id": "lev6", "zone": "E", "x": 34, "z": -28,
+					"message": "Le courant revient dans l'aile ouest..."},
+				{"type": "cle", "id": "cle6", "zone": "G", "x": -34.5, "z": -31,
+					"message": "Un badge : « Dr Morel - Projet Lazare »."},
+				{"type": "ecrit", "id": "ec61", "zone": "C", "x": -10, "z": -18, "texte": "PROJET LAZARE"},
+				{"type": "ecrit", "id": "ec62", "zone": "H", "x": -1.5, "z": -37, "texte": "ILS ONT OUVERT\nLES CUVES", "taille": 80},
+				{"type": "ecrit", "id": "ec63", "zone": "I", "x": 12, "z": -50, "texte": "PATIENT ZÉRO"},
+				{"type": "ecrit", "id": "ec64", "zone": "J", "x": 1.5, "z": -70, "texte": "NE L'OUVREZ PAS", "taille": 80},
 			],
 		},
 	]

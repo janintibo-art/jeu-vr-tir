@@ -85,6 +85,7 @@ func _ready() -> void:
 	# demi-seconde en arrivant au niveau 4.
 	Nature.init()
 	Asile.init()
+	Labo.init()
 	_init_shared()
 	enigmes = Enigmes.new()
 	enigmes.name = "Enigmes"
@@ -200,6 +201,7 @@ func _load_level() -> void:
 			"h": float(d["h"]), "style": d["style"], "deco": d["deco"],
 			"vivants": int(d["zombies"]), "max": int(d["zombies"]),
 			"doors": [], "monstres": d.get("monstres", {}), "boss": d.get("boss", []),
+			"lumiere": d.get("lumiere", _lv.get("lumiere", Color(1.0, 0.8, 0.55))),
 		})
 	for p: Array in _lv["portes"]:
 		var a: int = ids[p[0]]
@@ -314,6 +316,14 @@ func _setup_level_materials() -> void:
 		_mats["sol"] = Asile.mat_floor
 		_mats["plafond"] = Asile.mat_ceiling
 		_mats["pilier"] = Asile.mat_pillar
+		_mats["lampe"] = Asile.mat_neon
+	if _lv.get("labo", false):
+		# Le laboratoire : béton froid, dalles techniques, piliers d'acier.
+		Labo.init()
+		_mats["mur"] = Labo.mat_wall
+		_mats["sol"] = Labo.mat_floor
+		_mats["plafond"] = Labo.mat_ceiling
+		_mats["pilier"] = Labo.mat_pillar
 		_mats["lampe"] = Asile.mat_neon
 
 
@@ -482,21 +492,45 @@ func _into(di: int, zi: int) -> Vector3:
 ## Pour le mode test : où le joueur doit aller (vers la sortie du niveau).
 ## D'abord les énigmes qui bloquent une porte du chemin, puis la sortie.
 func bench_goal(from: Vector3) -> Vector3:
-	var path: Array = []
-	var z := zone_index_at(from)
+	# But : la sortie. Si une porte fermée par une énigme barre le chemin, le
+	# but devient l'énigme (levier, clé...) ; et si le chemin vers cette
+	# énigme est lui-même barré, on remonte encore (jusqu'à 4 fois).
+	var target := _origin + (_exit["pos"] as Vector3)
+	var delta := get_physics_process_delta_time()
+	# Salle à vider avant de passer : on va chercher les monstres qui restent
+	# (un faux cadavre couché derrière une cuve ne viendra pas tout seul).
+	var cz := zone_index_at(from)
 	var ez: int = _exit["zone"]
-	var guard := 0
-	while z >= 0 and z != ez and guard < 64:
-		guard += 1
-		var nz: int = _next_hop[ez][z]
-		if nz < 0:
+	if cz >= 0 and int(_zones[cz]["vivants"]) > 0:
+		var blocked := cz == ez and not (_exit["vider"] as Array).is_empty()
+		if cz != ez and _next_hop[ez][cz] >= 0:
+			var di := _door_between(cz, _next_hop[ez][cz])
+			blocked = di >= 0 and _door_needs_kill(_doors[di]) and not _door_needs_puzzle(_doors[di])
+		if blocked:
+			var best: Zombie = null
+			for zb in Zombie.active:
+				if zone_index_at(zb.global_position) == cz and (best == null
+						or zb.global_position.distance_squared_to(from) < best.global_position.distance_squared_to(from)):
+					best = zb
+			if best and best.global_position.distance_to(from) > 2.0:
+				return best.global_position
+	for depth in 4:
+		var tz := zone_index_at(target)
+		var path: Array = []
+		var z := zone_index_at(from)
+		var guard := 0
+		while z >= 0 and tz >= 0 and z != tz and guard < 64:
+			guard += 1
+			var nz: int = _next_hop[tz][z]
+			if nz < 0:
+				break
+			path.append(_door_between(z, nz))
+			z = nz
+		var step := enigmes.bench_step(from, path, delta if depth == 0 else 0.0)
+		if not step.has("goal"):
 			break
-		path.append(_door_between(z, nz))
-		z = nz
-	var step := enigmes.bench_step(from, path, get_physics_process_delta_time())
-	if step.has("goal"):
-		return waypoint(from, step["goal"])
-	return waypoint(from, _origin + (_exit["pos"] as Vector3))
+		target = step["goal"]
+	return waypoint(from, target)
 
 
 # =====================================================================
@@ -927,7 +961,7 @@ func _build_objects(zi: int, serial: int, data: Dictionary) -> void:
 		"cercueils": deco_mesh = _mesh_coffin
 		"chaines": deco_mesh = _mesh_chain
 		"blocs", "tombes", "maisons": deco_mesh = Nature.mesh_block
-		_: deco_mesh = Asile.meshes.get(String(data["deco_kind"]))
+		_: deco_mesh = Asile.meshes.get(String(data["deco_kind"]), Labo.meshes.get(String(data["deco_kind"])))
 	if deco_mesh:
 		var stone_deco: bool = ["blocs", "tombes", "maisons"].has(data["deco_kind"])
 		var deco_mat: Material = _mats["pilier"] if stone_deco else null
@@ -1006,7 +1040,7 @@ func _build_lamps(zi: int, serial: int, data: Dictionary) -> void:
 			root.add_child(ch)
 		var light := OmniLight3D.new()
 		light.position = pos
-		light.light_color = _lv.get("lumiere", Color(1.0, 0.8, 0.55))
+		light.light_color = _zones[zi].get("lumiere", _lv.get("lumiere", Color(1.0, 0.8, 0.55)))
 		light.light_energy = l["energy"]
 		light.omni_range = l["range"]
 		light.omni_attenuation = 1.5
@@ -1104,6 +1138,10 @@ func _spawn_enemies(zi: int, serial: int, data: Dictionary) -> void:
 			want -= 1
 	var bp: Array = _zones[zi]["boss"]
 	if not bp.is_empty() and _boss == null and not _boss_state.get("mort", false):
+		Boss.titre = _lv.get("boss_nom", "Le Gardien")
+		Boss.peau = _lv.get("boss_peau", Color(0.55, 0.42, 0.45))
+		Boss.lueur = _lv.get("boss_lueur", Color(0.06, 0.0, 0.0))
+		Boss.rage = _lv.get("boss_rage", Color(0.25, 0.0, 0.0))
 		_boss = Boss.spawn(self, zi, _origin + Vector3(float(bp[0]), 0.05, float(bp[1])), _boss_state)
 	var spots: Array[Vector3] = data["spawns"]
 	for i in mini(want, spots.size()):
