@@ -53,6 +53,7 @@ var _exit_mat: StandardMaterial3D
 var _exit_light: OmniLight3D
 var _exit_label: Label3D
 var _exit_open := false
+var _rail: Grand8 = null    # niveau du grand huit (voir grand8.gd)
 var _busy := false           # changement de niveau en cours
 var _waiting_start := false
 var _locked_msg_t := 0.0
@@ -166,6 +167,9 @@ func start_level(index: int) -> void:
 	level = clampi(index, 0, _levels.size() - 1)
 	_lv = _levels[level]
 	_origin = Vector3(LEVEL_SPACING * level, 0, 0)
+	if _lv.get("rail", false):
+		_start_rail()
+		return
 	_load_level()
 	_setup_level_materials()
 	for m: Material in _mats.values():
@@ -492,6 +496,8 @@ func _into(di: int, zi: int) -> Vector3:
 ## Pour le mode test : où le joueur doit aller (vers la sortie du niveau).
 ## D'abord les énigmes qui bloquent une porte du chemin, puis la sortie.
 func bench_goal(from: Vector3) -> Vector3:
+	if _rail:
+		return from
 	# But : la sortie. Si une porte fermée par une énigme barre le chemin, le
 	# but devient l'énigme (levier, clé...) ; et si le chemin vers cette
 	# énigme est lui-même barré, on remonte encore (jusqu'à 4 fois).
@@ -539,6 +545,8 @@ func bench_goal(from: Vector3) -> Vector3:
 
 func _process(delta: float) -> void:
 	_flicker(delta)
+	if _rail:
+		return
 	_shadow_t -= delta
 	if _shadow_t <= 0.0:
 		_shadow_t = 0.3
@@ -1187,7 +1195,27 @@ func _unload_zone(zi: int) -> void:
 	root.queue_free()
 
 
+## Le grand huit : pas de salles ni de portes, un wagon sur un rail.
+func _start_rail() -> void:
+	_zones.clear()
+	_doors.clear()
+	_setup_sky()
+	print("[Donjon] %s : le grand huit." % _lv["nom"])
+	player.message(_lv["nom"], 3.0)
+	_rail = Grand8.new()
+	_rail.name = "GrandHuit"
+	add_child(_rail)
+	_rail.finished.connect(func(_k: int, _t: int) -> void: _next_level())
+	_rail.setup(self, player, player.vr, player.bench)
+
+
 func _unload_all() -> void:
+	if _rail:
+		_rail.queue_free()
+		_rail = null
+		player.rail = false
+		Zombie.guide = self
+		Zombie.on_killed = _on_zombie_killed
 	for zi: int in _loaded.keys():
 		_unload_zone(zi)
 	for z: Zombie in Pool.all_active(&"zombie"):

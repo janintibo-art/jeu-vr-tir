@@ -15,6 +15,7 @@ const EYE_HEIGHT := 1.65
 
 var vr := false
 var bench := false
+var rail := false         # assis dans le wagon du grand huit : on ne marche pas
 var frozen := true        # immobile tant que le sol n'est pas construit
 var hp := 100
 var head: Node3D
@@ -321,6 +322,12 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if frozen:
 		velocity = Vector3.ZERO
+		return
+	if rail:
+		# Le wagon nous déplace (grand8.gd) : on ne fait que viser et tirer.
+		velocity = Vector3.ZERO
+		if bench:
+			_bench_aim(delta)
 		return
 	var wish := Vector2.ZERO
 	if vr:

@@ -1,0 +1,818 @@
+class_name Grand8
+extends Node3D
+## Le niveau 7 : le grand huit de l'horreur.
+##
+## Le joueur est assis dans un vieux wagon de mine qui file sur un rail,
+## pendant un peu plus de 3 minutes, à travers 7 décors (gare, mine, gouffre,
+## asile, forêt, laboratoire, enfer). Il ne marche pas : il tire sur les
+## monstres qui surgissent devant et sur les côtés. Un compteur sur l'avant
+## du wagon affiche le nombre de monstres vaincus.
+##
+## Le trajet est écrit à l'avance (SCENES) puis transformé en une suite de
+## points, un par mètre : position, direction, décor, vitesse. Comme le
+## trajet est connu, on ne construit que les 110 m de décor devant le wagon
+## (un morceau de 24 m par image au plus) et on détruit ce qui est derrière.
+##
+## Confort en VR : le joueur reste toujours droit (seul le wagon penche),
+## les vitesses changent doucement, et les bords de la vue s'assombrissent
+## dans les virages et les accélérations.
+
+signal finished(kills: int, total: int)
+
+const STEP := 1.0           # un point de trajet par mètre
+const CHUNK := 24           # points par morceau de décor
+const VIEW := 110.0         # décor construit devant le wagon (m)
+const BEHIND := 30.0        # décor gardé derrière (m)
+const SPAWN_AHEAD := 75.0   # les monstres apparaissent à cette distance devant
+const ACCEL := 2.5          # m/s² (confort)
+const BRAKE := 3.5
+const MAX_ZOMBIES := 14
+
+## Les décors. w = demi-largeur, h = hauteur du plafond au-dessus du rail,
+## sol = hauteur du sol sous le rail (négatif : pont au-dessus du vide),
+## v = vitesse de croisière (m/s), mix = sortes de monstres, dens = un groupe
+## de monstres tous les "dens" mètres.
+const THEMES := {
+	"gare": {"w": 6.0, "h": 6.0, "sol": 0.0, "murs": true, "toit": true, "v": 5.0,
+		"brume": Color(0.02, 0.025, 0.03), "dens": 0.0, "lampes": 10.0, "lumiere": Color(0.85, 0.95, 1.0)},
+	"mine": {"w": 2.3, "h": 4.0, "sol": 0.0, "murs": true, "toit": true, "v": 10.0,
+		"brume": Color(0.02, 0.012, 0.008), "dens": 22.0, "lampes": 16.0, "lumiere": Color(1.0, 0.7, 0.4),
+		"mix": {"zombie": 0.7, "chien": 0.3}},
+	"gouffre": {"w": 26.0, "h": 24.0, "sol": -28.0, "murs": true, "toit": true, "v": 9.0,
+		"brume": Color(0.16, 0.05, 0.02), "dens": 26.0, "lampes": 22.0, "lumiere": Color(1.0, 0.5, 0.25),
+		"mix": {"chien": 0.6, "zombie": 0.4}},
+	"asile": {"w": 2.6, "h": 3.4, "sol": 0.0, "murs": true, "toit": true, "v": 8.5,
+		"brume": Color(0.02, 0.025, 0.03), "dens": 16.0, "lampes": 7.0, "lumiere": Color(0.72, 0.9, 1.0),
+		"mix": {"zombie": 0.75, "colosse": 0.1, "cracheur": 0.15}},
+	"foret": {"w": 40.0, "h": 0.0, "sol": 0.0, "murs": false, "toit": false, "v": 11.0,
+		"brume": Color(0.05, 0.07, 0.1), "dens": 18.0, "lampes": 0.0, "lumiere": Color(0.6, 0.7, 1.0),
+		"mix": {"zombie": 0.5, "chien": 0.35, "colosse": 0.15}},
+	"labo": {"w": 3.2, "h": 4.0, "sol": 0.0, "murs": true, "toit": true, "v": 9.0,
+		"brume": Color(0.01, 0.03, 0.015), "dens": 16.0, "lampes": 9.0, "lumiere": Color(0.45, 1.0, 0.55),
+		"mix": {"zombie": 0.5, "cracheur": 0.25, "colosse": 0.25}},
+	"enfer": {"w": 5.0, "h": 7.0, "sol": 0.0, "murs": true, "toit": true, "v": 10.0,
+		"brume": Color(0.05, 0.005, 0.0), "dens": 12.0, "lampes": 11.0, "lumiere": Color(1.0, 0.25, 0.1),
+		"mix": {"zombie": 0.4, "chien": 0.3, "colosse": 0.2, "cracheur": 0.1}},
+}
+
+## Le trajet, scène par scène : [décor, morceaux]. Morceaux :
+##   ["droit", longueur, montée]   ["virage", angle en degrés, rayon, montée]
+const SCENES := [
+	["gare", [["droit", 30.0, 0.0]]],
+	["mine", [["droit", 40.0, 0.0], ["virage", 50.0, 30.0, 0.0], ["droit", 30.0, -3.0], ["virage", -70.0, 25.0, 0.0],
+		["droit", 40.0, 0.0], ["virage", 40.0, 35.0, 2.0], ["droit", 30.0, 0.0], ["virage", -60.0, 30.0, 0.0],
+		["droit", 40.0, -2.0]]],
+	["gouffre", [["droit", 25.0, 0.0], ["droit", 70.0, -24.0], ["virage", -90.0, 45.0, 0.0], ["droit", 40.0, 0.0],
+		["virage", 60.0, 40.0, 6.0], ["droit", 40.0, 8.0]]],
+	["asile", [["droit", 35.0, 0.0], ["virage", 90.0, 18.0, 0.0], ["droit", 45.0, 0.0], ["virage", -90.0, 18.0, 0.0],
+		["droit", 40.0, 0.0], ["virage", -45.0, 25.0, 0.0], ["droit", 30.0, 0.0]]],
+	["foret", [["droit", 50.0, 4.0], ["virage", 70.0, 50.0, 0.0], ["droit", 60.0, -6.0], ["virage", -100.0, 45.0, 0.0],
+		["droit", 50.0, 0.0], ["virage", 60.0, 40.0, 0.0], ["droit", 50.0, 3.0]]],
+	["labo", [["droit", 30.0, 0.0], ["virage", 90.0, 20.0, 0.0], ["droit", 50.0, -4.0], ["virage", -60.0, 25.0, 0.0],
+		["droit", 35.0, 0.0]]],
+	["enfer", [["droit", 30.0, -6.0], ["virage", 120.0, 28.0, 0.0], ["droit", 40.0, 0.0], ["virage", -80.0, 30.0, -3.0],
+		["droit", 45.0, 0.0], ["virage", 90.0, 25.0, 0.0], ["droit", 40.0, 0.0]]],
+	["gare", [["droit", 35.0, 0.0]]],
+]
+const NOMS := {"gare": "La gare", "mine": "La mine", "gouffre": "Le gouffre", "asile": "Les souterrains de l'asile",
+	"foret": "La forêt des pendus", "labo": "Les égouts du laboratoire", "enfer": "La gorge rouge"}
+
+var donjon: Donjon
+var player: Player
+var vr := false
+var bench := false
+
+var kills := 0
+var spawned := 0
+
+var _pts := PackedVector3Array()
+var _yaw := PackedFloat32Array()
+var _theme := PackedInt32Array()      # index dans _theme_names
+var _speed := PackedFloat32Array()
+var _theme_names: Array[String] = []
+var _events: Array = []               # [s, côté, nombre, sorte, en hauteur]
+var _next_event := 0
+
+var _s := 0.0                         # distance parcourue sur le rail
+var _v := 0.0
+var _started := false
+var _done := false
+var _last_yaw := 0.0
+var _cur_theme := -1
+var _chunks := {}                     # index -> Node3D
+var _wagon: Node3D
+var _wagon_body: Node3D
+var _counter: Label3D
+var _vignette: ShaderMaterial
+var _rumble: AudioStreamPlayer3D
+var _turn_rate := 0.0
+var _mats := {}
+var _env_from := {}
+
+
+# =====================================================================
+#  Démarrage
+# =====================================================================
+
+func setup(d: Donjon, p: Player, is_vr: bool, is_bench: bool) -> void:
+	donjon = d
+	player = p
+	vr = is_vr
+	bench = is_bench
+	_make_materials()
+	_build_track()
+	_build_wagon()
+	Zombie.guide = null
+	Zombie.on_killed = _on_kill
+	Zombie.run_chance = 0.4
+	player.rail = true
+	player.frozen = false
+	_last_yaw = _yaw[0]
+	_place_wagon()
+	player.global_position = _seat()
+	player.rotation = Vector3(0, _yaw[0], 0)
+	if vr:
+		_make_vignette()
+	_rumble = _make_rumble()
+	_wagon.add_child(_rumble)
+	var secs := _ride_time()
+	print("[Grand8] Trajet : %d m, environ %d s, %d groupes de monstres." % [_pts.size(), int(secs), _events.size()])
+	for i in 6:
+		_build_chunk(i)
+	player.message("Accroche-toi...", 2.5)
+	await get_tree().create_timer(2.5).timeout
+	if not is_inside_tree():
+		return
+	_started = true
+
+
+func _exit_tree() -> void:
+	if Zombie.on_killed == Callable(self, "_on_kill"):
+		Zombie.on_killed = Callable()
+	if player and is_instance_valid(player):
+		player.rail = false
+
+
+# =====================================================================
+#  Le trajet
+# =====================================================================
+
+func _build_track() -> void:
+	var pos := Vector3.ZERO
+	var yaw := 0.0
+	for si in SCENES.size():
+		var tn: String = SCENES[si][0]
+		var ti := _theme_names.find(tn)
+		if ti < 0:
+			ti = _theme_names.size()
+			_theme_names.append(tn)
+		var th: Dictionary = THEMES[tn]
+		var scene_start := _pts.size()
+		for piece: Array in SCENES[si][1]:
+			var length := 0.0
+			var turn := 0.0
+			var rise := 0.0
+			if piece[0] == "droit":
+				length = float(piece[1])
+				rise = float(piece[2])
+			else:
+				turn = deg_to_rad(float(piece[1]))
+				length = absf(turn) * float(piece[2])
+				rise = float(piece[3])
+			var n := maxi(1, int(round(length / STEP)))
+			for i in n:
+				yaw += turn / n
+				var a := smoothstep(0.0, 1.0, float(i) / n)
+				var b := smoothstep(0.0, 1.0, float(i + 1) / n)
+				pos += _fwd(yaw) * STEP
+				pos.y += rise * (b - a)
+				_pts.append(pos)
+				_yaw.append(yaw)
+				_theme.append(ti)
+				_speed.append(float(th["v"]))
+		# Monstres de la scène.
+		var dens: float = th["dens"]
+		if dens > 0.0:
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 700 + si
+			var s := float(scene_start) + 18.0
+			while s < _pts.size() - 10:
+				var side: int = ([-1, 1, 0][rng.randi_range(0, 2)] as int) if tn != "gouffre" else 0
+				var count := rng.randi_range(1, 3 if tn != "enfer" else 4)
+				var up := tn in ["mine", "asile", "labo"] and rng.randf() < 0.18
+				_events.append([s, side, count, _pick(th["mix"], rng), up])
+				s += dens * rng.randf_range(0.7, 1.3)
+	# Vitesse : la pente accélère ou freine, puis on lisse (démarrage doux,
+	# arrêt doux à la gare, jamais de changement brusque).
+	for i in _pts.size() - 1:
+		var slope := (_pts[i + 1].y - _pts[i].y) / STEP
+		_speed[i] = clampf(_speed[i] - slope * 30.0, 4.0, 17.0)
+	_speed[0] = 0.0
+	_speed[_speed.size() - 1] = 0.0
+	for i in range(1, _speed.size()):
+		_speed[i] = minf(_speed[i], sqrt(_speed[i - 1] * _speed[i - 1] + 2.0 * ACCEL * STEP))
+	for i in range(_speed.size() - 2, -1, -1):
+		_speed[i] = minf(_speed[i], sqrt(_speed[i + 1] * _speed[i + 1] + 2.0 * BRAKE * STEP))
+	for i in _speed.size() - 1:
+		_speed[i] = maxf(_speed[i], 1.2) if i > 0 else 1.2
+
+
+func _pick(mix: Dictionary, rng: RandomNumberGenerator) -> String:
+	var total := 0.0
+	for k: String in mix:
+		total += float(mix[k])
+	var r := rng.randf() * total
+	for k: String in mix:
+		r -= float(mix[k])
+		if r <= 0.0:
+			return k
+	return "zombie"
+
+
+func _ride_time() -> float:
+	var t := 0.0
+	for i in _speed.size() - 1:
+		t += STEP / maxf(0.5, (_speed[i] + _speed[i + 1]) * 0.5)
+	return t
+
+
+static func _fwd(yaw: float) -> Vector3:
+	return Vector3(-sin(yaw), 0, -cos(yaw))
+
+
+static func _right(yaw: float) -> Vector3:
+	return Vector3(cos(yaw), 0, -sin(yaw))
+
+
+## Point du rail à la distance s (interpolé).
+func _at(s: float) -> Vector3:
+	var i := clampi(int(s / STEP), 0, _pts.size() - 2)
+	var f := clampf(s / STEP - i, 0.0, 1.0)
+	return _pts[i].lerp(_pts[i + 1], f)
+
+
+func _yaw_at(s: float) -> float:
+	var i := clampi(int(s / STEP), 0, _pts.size() - 2)
+	var f := clampf(s / STEP - i, 0.0, 1.0)
+	return lerp_angle(_yaw[i], _yaw[i + 1], f)
+
+
+# =====================================================================
+#  Chaque image
+# =====================================================================
+
+func _physics_process(delta: float) -> void:
+	if _pts.is_empty():
+		return
+	if _started and not _done:
+		var i := clampi(int(_s / STEP), 0, _speed.size() - 1)
+		var target := _speed[i]
+		_v = move_toward(_v, target, (ACCEL if target > _v else BRAKE) * delta)
+		_s = minf(_s + _v * delta, (_pts.size() - 1) * STEP)
+		if _s >= (_pts.size() - 1) * STEP - 0.5 and _v < 1.5:
+			_finish()
+	var before := _last_yaw
+	_place_wagon()
+	# Le joueur suit le wagon (position) et ses virages (cap), mais garde
+	# son propre regard : à la souris, ou la tête dans le casque.
+	var y := _yaw_at(_s)
+	var dy := wrapf(y - before, -PI, PI)
+	_last_yaw = y
+	player.rotation.y += dy
+	player.global_position = _seat()
+	player.velocity = Vector3.ZERO
+	_turn_rate = lerpf(_turn_rate, absf(dy) / maxf(delta, 0.001), 0.1)
+
+
+func _process(delta: float) -> void:
+	if _pts.is_empty():
+		return
+	_stream_chunks()
+	_spawn_events()
+	_tidy_zombies()
+	_update_theme(delta)
+	_counter.text = "MONSTRES VAINCUS\n%d" % kills
+	if _rumble:
+		_rumble.pitch_scale = 0.5 + _v / 14.0
+		_rumble.volume_db = linear_to_db(clampf(_v / 8.0, 0.05, 1.0)) - 6.0
+	if _vignette:
+		var accel := absf(_v - _speed[clampi(int(_s / STEP), 0, _speed.size() - 1)])
+		var k := clampf(_turn_rate * 0.9 + accel * 0.05, 0.0, 0.75)
+		var cur: float = _vignette.get_shader_parameter("force")
+		_vignette.set_shader_parameter("force", lerpf(cur, k, 3.0 * delta))
+
+
+func _place_wagon() -> void:
+	var p := _at(_s)
+	var y := _yaw_at(_s)
+	_wagon.global_position = p
+	_wagon.rotation.y = y
+	# Le wagon (pas le joueur) penche dans les pentes.
+	var ahead := _at(_s + 1.5)
+	var pitch := atan2(ahead.y - p.y, Vector2(ahead.x - p.x, ahead.z - p.z).length())
+	_wagon_body.rotation.x = lerpf(_wagon_body.rotation.x, pitch, 0.2)
+
+
+func _seat() -> Vector3:
+	return _wagon.global_position + Vector3(0, 0.35, 0) + _fwd(_wagon.rotation.y) * 0.1
+
+
+func _finish() -> void:
+	_done = true
+	_v = 0.0
+	var msg := "Fin du voyage !\nMonstres vaincus : %d sur %d" % [kills, spawned]
+	print("[Grand8] %s" % msg.replace("\n", " "))
+	player.message(msg, 6.0)
+	await get_tree().create_timer(6.0).timeout
+	finished.emit(kills, spawned)
+
+
+func _on_kill(_z: Zombie) -> void:
+	kills += 1
+
+
+# =====================================================================
+#  Décor : morceaux de 24 m construits devant, détruits derrière
+# =====================================================================
+
+func _stream_chunks() -> void:
+	var first := maxi(0, int((_s - BEHIND) / (CHUNK * STEP)))
+	var last := mini(int((_s + VIEW) / (CHUNK * STEP)), (_pts.size() - 2) / CHUNK)
+	for ci: int in _chunks.keys():
+		if ci < first or ci > last:
+			(_chunks[ci] as Node).queue_free()
+			_chunks.erase(ci)
+	for ci in range(first, last + 1):
+		if not _chunks.has(ci):
+			_build_chunk(ci)
+			return                    # un morceau par image au plus
+
+
+func _build_chunk(ci: int) -> void:
+	if _chunks.has(ci):
+		return
+	var a := ci * CHUNK
+	var b := mini(a + CHUNK, _pts.size() - 1)
+	if a >= b:
+		return
+	var root := Node3D.new()
+	root.name = "Rail_%d" % ci
+	add_child(root)
+	_chunks[ci] = root
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9100 + ci
+	var surf := {}                    # matière -> SurfaceTool
+	var col := PackedVector3Array()   # triangles du sol (collision)
+	var rails := PackedVector3Array()
+	for i in range(a, b):
+		var th: Dictionary = THEMES[_theme_names[_theme[i]]]
+		var th2: Dictionary = THEMES[_theme_names[_theme[i + 1]]]
+		var tn: String = _theme_names[_theme[i]]
+		var p0 := _pts[i]
+		var p1 := _pts[i + 1]
+		var r0 := _right(_yaw[i])
+		var r1 := _right(_yaw[i + 1])
+		if _theme[i] != _theme[i + 1]:
+			th2 = th
+		var w0: float = th["w"]
+		var w1: float = th2["w"]
+		var f0: float = th["sol"]
+		var f1: float = th2["sol"]
+		var h0: float = th["h"]
+		var h1: float = th2["h"]
+		var u0 := float(i) / 2.5
+		var u1 := float(i + 1) / 2.5
+		# Sol (ou fond du gouffre).
+		var fl := [p0 - r0 * w0 + Vector3(0, f0, 0), p0 + r0 * w0 + Vector3(0, f0, 0),
+			p1 + r1 * w1 + Vector3(0, f1, 0), p1 - r1 * w1 + Vector3(0, f1, 0)]
+		_quad(_st(surf, _mat(tn, "sol")), fl, Vector3.UP, [Vector2(u0, 0), Vector2(u0, w0 * 0.8), Vector2(u1, w1 * 0.8), Vector2(u1, 0)])
+		if f0 > -0.5:
+			col.append_array(PackedVector3Array([fl[0], fl[1], fl[2], fl[0], fl[2], fl[3]]))
+		else:
+			# Pont : un tablier étroit sous le rail, et des poteaux jusqu'en bas.
+			var dk := [p0 - r0 * 0.9 + Vector3(0, -0.05, 0), p0 + r0 * 0.9 + Vector3(0, -0.05, 0),
+				p1 + r1 * 0.9 + Vector3(0, -0.05, 0), p1 - r1 * 0.9 + Vector3(0, -0.05, 0)]
+			_quad(_st(surf, _mats["bois"]), dk, Vector3.UP, [Vector2(u0, 0), Vector2(u0, 0.7), Vector2(u1, 0.7), Vector2(u1, 0)])
+			col.append_array(PackedVector3Array([dk[0], dk[1], dk[2], dk[0], dk[2], dk[3]]))
+			if i % 4 == 0:
+				for sd: float in [-0.8, 0.8]:
+					var post := p0 + r0 * sd
+					_box(_st(surf, _mats["bois"]), post + Vector3(0, f0 * 0.5 - 0.1, 0), Vector3(0.22, -f0, 0.22), _yaw[i])
+				_box(_st(surf, _mats["bois"]), p0 + Vector3(0, -2.5, 0), Vector3(1.9, 0.18, 0.18), _yaw[i])
+		if th["murs"]:
+			for sd: float in [-1.0, 1.0]:
+				var top0 := h0 if th["toit"] else 3.0
+				var top1 := h1 if th2["toit"] else 3.0
+				var wl := [p0 + r0 * w0 * sd + Vector3(0, f0, 0), p0 + r0 * w0 * sd + Vector3(0, top0, 0),
+					p1 + r1 * w1 * sd + Vector3(0, top1, 0), p1 + r1 * w1 * sd + Vector3(0, f1, 0)]
+				_quad(_st(surf, _mat(tn, "mur")), wl, -r0 * sd, [Vector2(u0, f0 / 2.5), Vector2(u0, top0 / 2.5), Vector2(u1, top1 / 2.5), Vector2(u1, f1 / 2.5)])
+		if th["toit"]:
+			var cl := [p0 - r0 * w0 + Vector3(0, h0, 0), p0 + r0 * w0 + Vector3(0, h0, 0),
+				p1 + r1 * w1 + Vector3(0, h1, 0), p1 - r1 * w1 + Vector3(0, h1, 0)]
+			_quad(_st(surf, _mat(tn, "plafond")), cl, Vector3.DOWN, [Vector2(u0, 0), Vector2(u0, w0 * 0.8), Vector2(u1, w1 * 0.8), Vector2(u1, 0)])
+		# Rails et traverses.
+		for sd: float in [-0.55, 0.55]:
+			_box(_st(surf, _mats["rail"]), (p0 + p1) * 0.5 + r0 * sd + Vector3(0, 0.07, 0), Vector3(0.07, 0.1, STEP + 0.02), _yaw[i], p1.y - p0.y)
+		_box(_st(surf, _mats["bois"]), p0 + Vector3(0, 0.02, 0), Vector3(1.6, 0.06, 0.22), _yaw[i])
+		# Décor du thème.
+		_decorate(root, surf, tn, i, p0, r0, th, rng)
+	for mat: Material in surf:
+		var st: SurfaceTool = surf[mat]
+		st.generate_tangents()
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = mat
+		root.add_child(mi)
+	if not col.is_empty():
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(col)
+		shape.backface_collision = true
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		body.add_child(cs)
+		root.add_child(body)
+
+
+## Objets propres à chaque décor : étais de mine, lits de l'asile, cuves du
+## labo, arbres et tombes de la forêt, chaînes de l'enfer, lampes.
+func _decorate(root: Node3D, surf: Dictionary, tn: String, i: int, p: Vector3, r: Vector3, th: Dictionary, rng: RandomNumberGenerator) -> void:
+	var w: float = th["w"]
+	var yaw := _yaw[i]
+	match tn:
+		"mine":
+			if i % 4 == 0:
+				for sd: float in [-1.0, 1.0]:
+					_box(_st(surf, _mats["bois"]), p + r * (w - 0.15) * sd + Vector3(0, 1.9, 0), Vector3(0.2, 3.8, 0.2), yaw)
+				_box(_st(surf, _mats["bois"]), p + Vector3(0, 3.8, 0), Vector3(w * 2.0, 0.22, 0.22), yaw)
+		"gouffre":
+			# Au fond du gouffre, des braises : on voit le vide sous le pont.
+			if i % 20 == 0:
+				var glow := OmniLight3D.new()
+				glow.light_color = Color(1.0, 0.35, 0.1)
+				glow.light_energy = 5.0
+				glow.omni_range = 30.0
+				glow.omni_attenuation = 1.2
+				glow.position = p + r * rng.randf_range(-8.0, 8.0) + Vector3(0, float(th["sol"]) + 3.0, 0)
+				root.add_child(glow)
+			if i % 7 == 0:
+				for sd: float in [-1.0, 1.0]:
+					var q := p + r * rng.randf_range(6.0, w - 2.0) * sd + Vector3(0, float(th["sol"]), 0)
+					var k := rng.randf_range(1.0, 4.0)
+					_box(_st(surf, _mat(tn, "mur")), q + Vector3(0, k * 1.5, 0), Vector3(k, k * 3.0, k), rng.randf() * TAU)
+		"asile":
+			if i % 6 == 0:
+				var sd := 1.0 if (i / 6) % 2 == 0 else -1.0
+				_mesh(root, Asile.meshes["lits"], p + r * (w - 1.1) * sd, yaw + (PI * 0.5 if sd > 0 else -PI * 0.5))
+			if i % 37 == 5:
+				var lb := Label3D.new()
+				lb.text = ["TROP TARD", "DEMI-TOUR", "ILS T'ATTENDENT", "AU SECOURS"][rng.randi_range(0, 3)]
+				lb.font_size = 100
+				lb.pixel_size = 0.005
+				lb.modulate = Color(0.45, 0.01, 0.0)
+				lb.shaded = true
+				var sd := 1.0 if rng.randf() < 0.5 else -1.0
+				lb.global_transform = Transform3D(Basis(Vector3.UP, yaw - sd * PI * 0.5), p + r * (w - 0.02) * sd + Vector3(0, 1.8, 0))
+				root.add_child(lb)
+		"labo":
+			if i % 5 == 0:
+				for sd: float in [-1.0, 1.0]:
+					_mesh(root, Labo.meshes["cuves"], p + r * (w - 0.8) * sd, yaw)
+		"foret":
+			if i % 2 == 0:
+				for sd: float in [-1.0, 1.0]:
+					var d := rng.randf_range(5.0, 36.0)
+					var q := p + r * d * sd
+					var k := rng.randf_range(0.8, 1.5)
+					_mesh(root, Nature.mesh_trunk, q, rng.randf() * TAU, Vector3.ONE * k)
+					_mesh(root, Nature.mesh_crown, q + Vector3(0, 5.0 * k, 0), rng.randf() * TAU, Vector3.ONE * k)
+			if i % 5 == 0:
+				var sd := 1.0 if rng.randf() < 0.5 else -1.0
+				var q := p + r * rng.randf_range(3.0, 9.0) * sd
+				_box(_st(surf, _mats["pierre"]), q + Vector3(0, 0.45, 0), Vector3(0.6, 0.9, 0.14), yaw + rng.randf_range(-0.3, 0.3))
+		"enfer":
+			if i % 3 == 0:
+				var q := p + r * rng.randf_range(-w + 0.5, w - 0.5)
+				var ln := rng.randf_range(1.0, 3.5)
+				_box(_st(surf, _mats["chaine"]), q + Vector3(0, float(th["h"]) - ln * 0.5, 0), Vector3(0.05, ln, 0.05), yaw)
+				if rng.randf() < 0.25:
+					# Un corps pendu au bout de la chaîne.
+					_box(_st(surf, _mats["chair"]), q + Vector3(0, float(th["h"]) - ln - 0.7, 0), Vector3(0.4, 1.3, 0.25), yaw + rng.randf())
+		"gare":
+			if i % 8 == 0:
+				for sd: float in [-1.0, 1.0]:
+					_box(_st(surf, _mat(tn, "mur")), p + r * (w - 1.5) * sd + Vector3(0, float(th["h"]) * 0.5, 0), Vector3(0.6, float(th["h"]), 0.6), yaw)
+	var spacing: float = th["lampes"]
+	if spacing > 0.0 and i % int(spacing) == 0:
+		var lp := p + Vector3(0, minf(float(th["h"]) - 0.3, 3.6), 0)
+		if tn == "gouffre":
+			lp = p + Vector3(0, 2.2, 0) + r * 1.0
+		var lamp := MeshInstance3D.new()
+		lamp.mesh = Kit.mesh_lamp
+		lamp.material_override = Asile.mat_neon if tn in ["asile", "labo", "gare"] else Kit.mat_lamp
+		lamp.global_transform = Transform3D(Basis(Vector3.UP, yaw), lp + Vector3(0, 0.1, 0))
+		root.add_child(lamp)
+		var light := OmniLight3D.new()
+		light.light_color = th["lumiere"]
+		light.light_energy = 1.6
+		light.omni_range = 11.0
+		light.omni_attenuation = 1.4
+		light.position = lp - root.position
+		root.add_child(light)
+		if tn == "asile" and rng.randf() < 0.5:
+			light.set_meta("broken", true)
+
+
+func _st(surf: Dictionary, mat: Material) -> SurfaceTool:
+	if not surf.has(mat):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		surf[mat] = st
+	return surf[mat]
+
+
+func _quad(st: SurfaceTool, c: Array, n: Vector3, uv: Array) -> void:
+	# Même sens de rotation que DonjonBuilder._quad (faces avant vers n).
+	var order := [0, 2, 1, 0, 3, 2] if ((c[1] - c[0]) as Vector3).cross(c[2] - c[0]).dot(n) > 0.0 else [0, 1, 2, 0, 2, 3]
+	for k: int in order:
+		st.set_normal(n)
+		st.set_uv(uv[k])
+		st.add_vertex(c[k])
+
+
+## Une boîte orientée (cap "yaw", et pente "rise" sur sa longueur).
+func _box(st: SurfaceTool, c: Vector3, size: Vector3, yaw: float, rise := 0.0) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	if rise != 0.0:
+		b = b * Basis(Vector3.RIGHT, atan2(rise, size.z))
+	var bm := BoxMesh.new()
+	bm.size = size
+	st.append_from(bm, 0, Transform3D(b, c))
+
+
+func _mesh(root: Node3D, mesh: Mesh, pos: Vector3, yaw: float, scale := Vector3.ONE) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	root.add_child(mi)
+	mi.global_transform = Transform3D(Basis(Vector3.UP, yaw).scaled(scale), pos)
+	mi.visibility_range_end = 60.0
+
+
+# =====================================================================
+#  Matières et ambiance
+# =====================================================================
+
+func _make_materials() -> void:
+	Asile.init()
+	Labo.init()
+	Nature.init()
+	var rock := Kit.mat_wall.duplicate() as StandardMaterial3D
+	rock.uv1_scale = Vector3.ONE
+	var cave_floor := Kit.mat_floor.duplicate() as StandardMaterial3D
+	cave_floor.uv1_scale = Vector3.ONE
+	var cave_top := Kit.mat_ceiling.duplicate() as StandardMaterial3D
+	cave_top.uv1_scale = Vector3.ONE
+	var stone: StandardMaterial3D = Kit.photo("pierre", 1.0, Color(0.6, 0.55, 0.5))
+	if stone == null:
+		stone = rock
+	var dirt := stone.duplicate() as StandardMaterial3D
+	dirt.albedo_color = Color(0.42, 0.33, 0.25)
+	var red := stone.duplicate() as StandardMaterial3D
+	red.albedo_color = Color(0.55, 0.18, 0.12)
+	red.emission_enabled = true
+	red.emission = Color(0.2, 0.025, 0.0)
+	var wood: StandardMaterial3D = Kit.photo("bois", 1.0, Color(0.55, 0.45, 0.38))
+	if wood == null:
+		wood = StandardMaterial3D.new()
+		wood.albedo_color = Color(0.2, 0.13, 0.08)
+	wood.uv1_triplanar = true
+	wood.uv1_world_triplanar = true
+	wood.uv1_scale = Vector3(0.8, 0.8, 0.8)
+	var rail: StandardMaterial3D = Kit.photo("rouille", 1.0, Color(0.7, 0.65, 0.6))
+	if rail == null:
+		rail = Kit.mat_metal
+	else:
+		rail.uv1_triplanar = true
+		rail.uv1_world_triplanar = true
+		rail.metallic = 0.6
+	_mats = {
+		"bois": wood, "rail": rail, "pierre": stone, "chaine": Kit.mat_metal, "chair": Kit.mat_flesh,
+		"gare/sol": Labo.mat_floor, "gare/mur": Labo.mat_wall, "gare/plafond": Labo.mat_ceiling,
+		"mine/sol": dirt, "mine/mur": stone, "mine/plafond": stone,
+		"gouffre/sol": red, "gouffre/mur": stone, "gouffre/plafond": stone,
+		"asile/sol": Asile.mat_floor, "asile/mur": Asile.mat_wall, "asile/plafond": Asile.mat_ceiling,
+		"foret/sol": Nature.mat_grass_floor, "foret/mur": stone, "foret/plafond": stone,
+		"labo/sol": Labo.mat_floor, "labo/mur": Labo.mat_wall, "labo/plafond": Labo.mat_ceiling,
+		"enfer/sol": red, "enfer/mur": red, "enfer/plafond": red,
+	}
+	for m: Material in _mats.values():
+		if m is BaseMaterial3D:
+			(m as BaseMaterial3D).texture_filter = Qualite.texture_filter()
+
+
+func _mat(theme: String, part: String) -> Material:
+	return _mats[theme + "/" + part]
+
+
+## Brume et lumière ambiante suivent le décor (en douceur).
+func _update_theme(delta: float) -> void:
+	var ti := _theme[clampi(int(_s / STEP), 0, _theme.size() - 1)]
+	var tn := _theme_names[ti]
+	var th: Dictionary = THEMES[tn]
+	var env := donjon.environment
+	if ti != _cur_theme:
+		_cur_theme = ti
+		if _started and NOMS.has(tn):
+			player.message(NOMS[tn], 2.5)
+	if env == null:
+		return
+	var fog: Color = th["brume"]
+	var dehors := tn == "foret"
+	env.fog_light_color = env.fog_light_color.lerp(fog, 1.5 * delta)
+	env.background_color = env.background_color.lerp(fog if (dehors or tn == "gouffre") else Color(0.005, 0.004, 0.004), 1.5 * delta)
+	env.fog_density = lerpf(env.fog_density, 0.045 if dehors else (0.02 if tn == "gouffre" else 0.06), 1.5 * delta)
+	env.ambient_light_color = env.ambient_light_color.lerp((th["lumiere"] as Color) * 0.5, 1.5 * delta)
+	env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.35 if dehors else 0.2, 1.5 * delta)
+
+
+# =====================================================================
+#  Monstres
+# =====================================================================
+
+func _spawn_events() -> void:
+	while _next_event < _events.size():
+		var ev: Array = _events[_next_event]
+		var s: float = ev[0]
+		if s > _s + SPAWN_AHEAD:
+			return
+		_next_event += 1
+		if s < _s + 15.0:
+			continue                      # trop tard : déjà passé
+		for k in int(ev[2]):
+			if Zombie.active.size() >= MAX_ZOMBIES:
+				break
+			var i := clampi(int(s / STEP) + k * 2, 0, _pts.size() - 1)
+			var tn := _theme_names[_theme[i]]
+			var th: Dictionary = THEMES[tn]
+			var side: int = ev[1]
+			var lateral := 0.0
+			if side != 0:
+				lateral = side * minf(float(th["w"]) - 0.6, randf_range(1.6, 3.5) if tn != "foret" else randf_range(3.0, 9.0))
+			else:
+				lateral = randf_range(-0.6, 0.6)
+			var pos := _pts[i] + _right(_yaw[i]) * lateral + Vector3(0, 0.1, 0)
+			if ev[4]:
+				pos.y += 2.4                # il tombe du plafond
+			var z := Pool.take(&"zombie") as Zombie
+			z.global_position = pos
+			z.rotation.y = _yaw[i]
+			z.set_meta("rail_s", s)
+			z.set_kind(String(ev[3]))
+			spawned += 1
+
+
+## Les monstres restés loin derrière retournent dans la réserve. Ceux qui
+## sont sur le rail quand le wagon arrive sont fauchés.
+func _tidy_zombies() -> void:
+	var fwd := _fwd(_wagon.rotation.y)
+	var front := _wagon.global_position + fwd * 1.0
+	for z: Zombie in Zombie.active.duplicate():
+		var to := z.global_position - _wagon.global_position
+		if to.dot(fwd) < -18.0 or to.length() > 120.0 or z.global_position.y < _wagon.global_position.y - 40.0:
+			Pool.release(z)
+			continue
+		if _v > 3.0 and z._dead_t < 0.0:
+			var d := z.global_position - front
+			d.y = 0.0
+			if d.length() < 0.9:
+				z.hit(z.global_position + Vector3(0, 1.0, 0), fwd, 99)
+				player.blood_face(0.5, z.global_position)
+
+
+# =====================================================================
+#  Le wagon
+# =====================================================================
+
+func _build_wagon() -> void:
+	_wagon = Node3D.new()
+	_wagon.name = "Wagon"
+	add_child(_wagon)
+	_wagon_body = Node3D.new()
+	_wagon.add_child(_wagon_body)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rust: Material = _mats["rail"]
+	# Caisse ouverte : fond, côtés, avant et arrière (les bords restent
+	# toujours visibles autour du joueur : bon pour le confort en VR).
+	_box(st, Vector3(0, 0.3, 0), Vector3(1.3, 0.08, 1.9), 0.0)
+	_box(st, Vector3(-0.65, 0.65, 0), Vector3(0.06, 0.7, 1.9), 0.0)
+	_box(st, Vector3(0.65, 0.65, 0), Vector3(0.06, 0.7, 1.9), 0.0)
+	_box(st, Vector3(0, 0.75, -0.95), Vector3(1.3, 0.9, 0.06), 0.0)
+	_box(st, Vector3(0, 0.6, 0.95), Vector3(1.3, 0.6, 0.06), 0.0)
+	_box(st, Vector3(0, 1.22, -0.95), Vector3(1.36, 0.06, 0.1), 0.0)
+	for sx: float in [-0.66, 0.66]:
+		_box(st, Vector3(sx, 1.0, 0), Vector3(0.1, 0.06, 1.96), 0.0)
+	st.generate_normals()
+	st.generate_tangents()
+	var body := MeshInstance3D.new()
+	body.mesh = st.commit()
+	body.material_override = rust
+	_wagon_body.add_child(body)
+	var wst := SurfaceTool.new()
+	wst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for sx: float in [-0.55, 0.55]:
+		for sz: float in [-0.6, 0.6]:
+			var c := CylinderMesh.new()
+			c.top_radius = 0.2
+			c.bottom_radius = 0.2
+			c.height = 0.08
+			c.radial_segments = 12
+			wst.append_from(c, 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(sx, 0.2, sz)))
+	var wheels := MeshInstance3D.new()
+	wheels.mesh = wst.commit()
+	wheels.material_override = Kit.mat_metal
+	_wagon_body.add_child(wheels)
+	# Compteur sur l'avant, face au joueur.
+	_counter = Label3D.new()
+	_counter.font_size = 40
+	_counter.pixel_size = 0.0022
+	_counter.modulate = Color(1.0, 0.75, 0.2)
+	_counter.outline_size = 6
+	_counter.position = Vector3(0, 0.98, -0.91)
+	_counter.text = "MONSTRES VAINCUS\n0"
+	_wagon_body.add_child(_counter)
+	# Phare à l'avant.
+	var spot := SpotLight3D.new()
+	spot.position = Vector3(0, 1.0, -1.0)
+	spot.light_color = Color(1.0, 0.9, 0.7)
+	spot.light_energy = 2.5
+	spot.spot_range = 26.0
+	spot.spot_angle = 30.0
+	spot.shadow_enabled = Qualite.flashlight_shadow()
+	_wagon_body.add_child(spot)
+
+
+## Bruit de roulement : un bruit grave fabriqué en code, joué en boucle, plus
+## aigu quand le wagon va vite.
+func _make_rumble() -> AudioStreamPlayer3D:
+	var rate := 22050
+	var n := rate * 2
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var lp := 0.0
+	var lp2 := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in n:
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.04)
+		lp2 = lerpf(lp2, lp, 0.1)
+		# Le "clac" des jointures de rail, 4 fois par boucle.
+		var clack := 0.0
+		var t := i % (n / 4)
+		if t < 600:
+			clack = sin(t * 0.35) * exp(-t / 120.0) * 0.6
+		var v := clampf(lp2 * 6.0 + clack, -1.0, 1.0)
+		data.encode_s16(i * 2, int(v * 20000.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.stereo = false
+	wav.data = data
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = n
+	var p := AudioStreamPlayer3D.new()
+	p.stream = wav
+	p.unit_size = 4.0
+	p.autoplay = true
+	p.position = Vector3(0, 0.3, 0)
+	return p
+
+
+## Dans le casque : les bords de la vue s'assombrissent dans les virages et
+## quand la vitesse change (réduit le mal des transports).
+func _make_vignette() -> void:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_test_disabled, blend_mix, shadows_disabled;
+uniform float force = 0.0;
+void fragment() {
+	float d = distance(UV, vec2(0.5));
+	ALBEDO = vec3(0.0);
+	ALPHA = smoothstep(0.5 - force * 0.32, 0.62, d) * force * 1.3;
+}
+"""
+	_vignette = ShaderMaterial.new()
+	_vignette.shader = sh
+	_vignette.render_priority = 120
+	_vignette.set_shader_parameter("force", 0.0)
+	var q := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.5, 0.5)
+	q.mesh = qm
+	q.material_override = _vignette
+	q.position = Vector3(0, 0, -0.12)
+	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	player.head.add_child(q)

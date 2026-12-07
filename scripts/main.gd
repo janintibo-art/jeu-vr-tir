@@ -5,7 +5,7 @@ extends Node3D
 ##   --capture        joue tout seul et prend 4 photos (une toutes les 7 s), puis quitte
 ##   --bench          test automatique de 40 s : avance, vise, tire, mesure, quitte
 ##   --dossier=CHEMIN range les photos dans ce dossier (sinon user://captures)
-##   --niveau=N       commence au niveau N du donjon (1 à 6)
+##   --niveau=N       commence au niveau N du donjon (1 à 7)
 ##   --duree=S        durée du test --bench en secondes (40 par défaut)
 ##   --photos=N       nombre de photos en mode --capture (4 par défaut)
 ##   --qualite=N      qualité graphique 0 à 3 (basse, moyenne, haute, ultra)

@@ -348,7 +348,7 @@ static func niveaux() -> Array:
 				["J", "K", 0, -76],
 			],
 			"sortie": {"zone": "K", "x": 0, "z": -99, "vider": ["K"]},
-			"fin": "Le Patient zéro est mort. L'infection s'arrête ici.\nTu as survécu !",
+			"fin": "Le Patient zéro est mort.\nAu fond du labo, un vieux wagon de mine attend sur ses rails...",
 			"enigmes": [
 				{"type": "levier", "id": "lev6", "zone": "E", "x": 34, "z": -28,
 					"message": "Le courant revient dans l'aile ouest..."},
@@ -359,5 +359,12 @@ static func niveaux() -> Array:
 				{"type": "ecrit", "id": "ec63", "zone": "I", "x": 12, "z": -50, "texte": "PATIENT ZÉRO"},
 				{"type": "ecrit", "id": "ec64", "zone": "J", "x": 1.5, "z": -70, "texte": "NE L'OUVREZ PAS", "taille": 80},
 			],
+		},
+		{
+			# Le grand huit : pas de salles, un wagon qui file sur un rail (grand8.gd).
+			"nom": "Niveau 7 : le grand huit",
+			"rail": true,
+			"ambiance": Color(0.3, 0.25, 0.22),
+			"fin": "Le wagon s'arrête enfin.\nTu as survécu !",
 		},
 	]

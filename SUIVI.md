@@ -464,3 +464,15 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Énigmes : levier lev6 (courant de l'aile ouest) dans la salle des serveurs ; badge cle6 à l'animalerie pour le couloir des cuves ; la salle des cuves doit être vidée.
 - Bench plus malin : il résout les énigmes en chaîne (le badge est derrière la porte du levier) et va chercher les derniers monstres d'une salle à vider.
 - Testé : niveau 6 en entier (boss tué, sortie), sans erreur ; photos vérifiées en réglage Quest.
+
+## v23 (2026-12-07) : niveau 7, le grand huit de l'horreur (idée de Tibo)
+
+- Après le labo (« Au fond du labo, un vieux wagon de mine attend sur ses rails... ») : niveau 7, champ de niveau "rail": true. Le Donjon ne charge pas de salles : il lance scripts/world/grand8.gd (class Grand8) et passe au niveau suivant quand le trajet est fini.
+- Trajet écrit à la main (Grand8.SCENES : morceaux "droit" / "virage" avec montée ou descente), transformé en un point par mètre (position, cap, décor, vitesse). 1730 m, environ 3 min 12 s. 7 décors (THEMES) : gare (labo), mine (étais en bois), gouffre (pont sur tréteaux au-dessus d'un vide de 28 m, braises au fond, brume orange), souterrains de l'asile (lits, mots au sang), forêt des pendus (dehors, nuit bleue, arbres, stèles), égouts du labo (cuves vertes), gorge rouge (roche rouge, chaînes et corps pendus), puis retour en gare.
+- Vitesse : croisière par décor, la pente accélère / freine (4 à 17 m/s), lissée (2,5 m/s² en accélération, 3,5 en freinage), démarrage et arrêt doux.
+- Décor construit par morceaux de 24 m (un par image au plus), 110 m devant, 30 m gardés derrière. Sol avec collision (ConcavePolygonShape, double face) pour que les monstres marchent dessus.
+- Monstres : 91 groupes (1 à 4) placés à l'avance, qui apparaissent 75 m devant : sur le rail, sur les côtés, ou qui tombent du plafond (mine, asile, labo). Sans "guide" (Zombie.guide = null) ils foncent droit sur le joueur. Le wagon fauche ceux qui sont sur le rail. Max 14 à la fois, ceux restés derrière retournent dans la réserve.
+- Wagon : caisse en fer rouillé avec rebords, roues, phare, compteur « MONSTRES VAINCUS » sur l'avant, bruit de roulement fabriqué en code (plus aigu avec la vitesse). Fin : « Monstres vaincus : N sur M ».
+- Confort VR : le joueur reste droit (seul le wagon penche), suit les virages du wagon en gardant son regard, vignette (bords de la vue assombris) selon la vitesse de virage et les changements de vitesse.
+- Player.rail : on ne marche pas, on vise et on tire (le bench tire tout seul).
+- Testé : trajet complet en bench, sans erreur (109 monstres vaincus sur 186), photos de chaque décor.
