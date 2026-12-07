@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jeu VR Tir : le donjon des morts</title>
+<meta name="description" content="Jeu de tir en réalité virtuelle, sombre et gore, pour Meta Quest 3 et PC. Un donjon, des énigmes, des morts qui se relèvent et un boss final.">
+<meta property="og:title" content="Jeu VR Tir : le donjon des morts">
+<meta property="og:description" content="Jeu de tir en VR sombre et gore pour Meta Quest 3 et PC.">
+<meta property="og:image" content="media/affiche.jpg">
+<meta name="theme-color" content="#0b0707">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --fond: #0b0707;
+    --fond-2: #140d0c;
+    --carte: #1b1211;
+    --bord: #3a2220;
+    --texte: #e9e1d6;
+    --doux: #b3a596;
+    --sang: #c0141f;
+    --sang-clair: #e0303b;
+    --mousse: #7f9a5c;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--fond);
+    color: var(--texte);
+    font: 17px/1.6 Inter, system-ui, sans-serif;
+  }
+  a { color: var(--sang-clair); }
+  img, video { display: block; max-width: 100%; }
+  .contenu { width: min(1100px, 100% - 32px); margin-inline: auto; }
+
+  /* ---------- En-tête : vidéo en fond ---------- */
+  .hero {
+    position: relative;
+    min-height: 92vh;
+    display: grid;
+    place-items: end start;
+    overflow: hidden;
+    isolation: isolate;
+  }
+  .hero video, .hero .poster {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    z-index: -2;
+  }
+  .hero::after {
+    content: "";
+    position: absolute; inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(ellipse at 30% 40%, transparent 0%, rgba(11,7,7,.35) 55%, rgba(11,7,7,.9) 100%),
+      linear-gradient(to bottom, rgba(11,7,7,.2) 0%, rgba(11,7,7,.1) 50%, var(--fond) 100%);
+  }
+  .hero .contenu { padding: 0 0 9vh; }
+  .surtitre {
+    display: inline-block;
+    font-size: .8rem; font-weight: 700; letter-spacing: .25em; text-transform: uppercase;
+    color: var(--sang-clair);
+    margin-bottom: .6rem;
+  }
+  h1 {
+    font-family: Cinzel, Georgia, serif;
+    font-weight: 800;
+    font-size: clamp(2.6rem, 8vw, 6rem);
+    line-height: .95;
+    margin: 0 0 1rem;
+    text-shadow: 0 4px 30px rgba(0,0,0,.8);
+  }
+  h1 span { color: var(--sang); display: block; font-size: .45em; letter-spacing: .08em; margin-top: .35em; }
+  .accroche { font-size: clamp(1.05rem, 2.2vw, 1.3rem); max-width: 38ch; color: var(--texte); margin: 0 0 1.8rem; text-shadow: 0 2px 12px #000; }
+
+  .boutons { display: flex; flex-wrap: wrap; gap: 12px; }
+  .bouton {
+    display: inline-flex; align-items: center; gap: .6em;
+    padding: .85em 1.3em;
+    border-radius: 10px;
+    font-weight: 700; text-decoration: none;
+    color: var(--texte);
+    background: rgba(27,18,17,.85);
+    border: 1px solid var(--bord);
+    transition: transform .15s, background .15s, border-color .15s;
+  }
+  .bouton:hover { transform: translateY(-2px); border-color: var(--sang); }
+  .bouton.rouge { background: var(--sang); border-color: var(--sang); color: #fff; }
+  .bouton.rouge:hover { background: var(--sang-clair); }
+  .bouton svg { width: 1.2em; height: 1.2em; flex: none; }
+  .bouton small { display: block; font-weight: 400; font-size: .75em; opacity: .8; }
+
+  /* ---------- Sections ---------- */
+  section { padding: 80px 0; }
+  h2 {
+    font-family: Cinzel, Georgia, serif;
+    font-size: clamp(1.7rem, 4vw, 2.5rem);
+    margin: 0 0 .4rem;
+  }
+  .intro { color: var(--doux); max-width: 60ch; margin: 0 0 2.2rem; }
+
+  .atouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .atout {
+    background: var(--carte);
+    border: 1px solid var(--bord);
+    border-radius: 14px;
+    padding: 22px;
+  }
+  .atout h3 { margin: 0 0 .3rem; font-size: 1.05rem; }
+  .atout p { margin: 0; color: var(--doux); font-size: .95rem; }
+  .atout .ico { font-size: 1.5rem; line-height: 1; margin-bottom: .6rem; display: block; }
+
+  .bande { background: var(--fond-2); border-block: 1px solid #22161450; }
+  .bande-annonce video { width: 100%; border-radius: 14px; border: 1px solid var(--bord); background: #000; aspect-ratio: 16 / 9; }
+
+  .galerie { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .galerie button {
+    padding: 0; border: 0; background: none; cursor: zoom-in;
+    border-radius: 10px; overflow: hidden;
+    aspect-ratio: 16 / 9;
+  }
+  .galerie img { width: 100%; height: 100%; object-fit: cover; transition: transform .3s, filter .3s; filter: saturate(.9); }
+  .galerie button:hover img { transform: scale(1.04); filter: saturate(1.1); }
+  dialog {
+    padding: 0; border: 0; background: transparent; max-width: 95vw; max-height: 92vh;
+  }
+  dialog::backdrop { background: rgba(0,0,0,.88); }
+  dialog img { max-height: 92vh; border-radius: 8px; }
+
+  .telecharger { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .plateforme {
+    background: var(--carte); border: 1px solid var(--bord); border-radius: 14px; padding: 26px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .plateforme h3 { margin: 0; font-size: 1.25rem; }
+  .plateforme ol { margin: 0; padding-left: 1.2em; color: var(--doux); font-size: .95rem; }
+  .plateforme .bouton { align-self: flex-start; }
+
+  .commandes { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  .commandes th, .commandes td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--bord); vertical-align: top; }
+  .commandes th { color: var(--doux); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; }
+  .table-defile { overflow-x: auto; }
+
+  .soutenir {
+    text-align: center;
+    background:
+      radial-gradient(ellipse at center, rgba(192,20,31,.18), transparent 70%),
+      var(--fond-2);
+  }
+  .soutenir .intro { margin-inline: auto; }
+  .soutenir .boutons { justify-content: center; }
+  .coeur { color: #db61a2; }
+
+  footer { padding: 40px 0 60px; color: var(--doux); font-size: .85rem; text-align: center; }
+  footer a { color: var(--doux); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hero video { display: none; }
+    html { scroll-behavior: auto; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <img class="poster" src="media/affiche.jpg" alt="">
+  <video autoplay muted loop playsinline poster="media/affiche.jpg">
+    <source src="media/apercu.mp4" type="video/mp4">
+  </video>
+  <div class="contenu">
+    <span class="surtitre">Réalité virtuelle · Meta Quest 3 · PC</span>
+    <h1>Jeu VR Tir<span>Le donjon des morts</span></h1>
+    <p class="accroche">Descends dans les caves. Les morts ne dorment jamais vraiment. Remonte à la surface… si le Gardien te laisse passer.</p>
+    <div class="boutons">
+      <a class="bouton rouge" href="#telecharger">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
+        Télécharger le jeu
+      </a>
+      <a class="bouton" href="#bande-annonce">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        Voir la vidéo
+      </a>
+      <a class="bouton" href="https://github.com/sponsors/janintibo-art">
+        <svg class="coeur" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.2C.3 8.6 2.2 4.5 6 4.5c2.2 0 3.6 1.2 4.4 2.4h3.2c.8-1.2 2.2-2.4 4.4-2.4 3.8 0 5.7 4.1 4 7.3C19.5 16.4 12 21 12 21z"/></svg>
+        Soutenir le projet
+      </a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <section id="jeu">
+    <div class="contenu">
+      <h2>Le jeu</h2>
+      <p class="intro">Un jeu de tir en réalité virtuelle, sombre et gore. Pistolet dans une main, lampe dans l'autre, tu explores un donjon qui descend de plus en plus profond… avant de retrouver le ciel.</p>
+      <div class="atouts">
+        <div class="atout"><span class="ico">🕯️</span><h3>4 niveaux</h3><p>Les caves, les catacombes, le sanctuaire, puis les ruines à l'air libre : cimetière, village abandonné et tour en ruine.</p></div>
+        <div class="atout"><span class="ico">🧟</span><h3>Des morts variés</h3><p>Zombies, faux cadavres qui se relèvent quand tu passes, cracheurs d'acide, colosses et chiens zombies qui bondissent.</p></div>
+        <div class="atout"><span class="ico">👁️</span><h3>Le Gardien</h3><p>Un boss géant : crève ses pustules, puis vise sa tête, pendant qu'il frappe le sol et appelle ses morts.</p></div>
+        <div class="atout"><span class="ico">🗝️</span><h3>Des énigmes</h3><p>Leviers, clés, pierres à poser sur des dalles, symboles à aligner d'après une fresque.</p></div>
+        <div class="atout"><span class="ico">🪓</span><h3>Pistolet et hache</h3><p>En VR, la hache se manie pour de vrai : plus ton geste est rapide, plus le coup fait mal. Et elle est silencieuse.</p></div>
+        <div class="atout"><span class="ico">⚡</span><h3>Fluide sur Quest 3</h3><p>Pensé pour tourner à 90 images par seconde dans le casque, sans PC.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="bande-annonce" class="bande">
+    <div class="contenu bande-annonce">
+      <h2>En vidéo</h2>
+      <p class="intro">Quelques minutes dans le donjon, capturées directement dans le jeu.</p>
+      <video controls preload="metadata" poster="media/affiche.jpg">
+        <source src="media/video.mp4" type="video/mp4">
+        Ton navigateur ne lit pas cette vidéo : <a href="media/video.mp4">télécharge-la</a>.
+      </video>
+    </div>
+  </section>
+
+  <section id="photos">
+    <div class="contenu">
+      <h2>Photos</h2>
+      <p class="intro">Clique sur une photo pour l'agrandir.</p>
+      <div class="galerie" id="galerie">
+        <button data-grand="media/photo_1.jpg"><img src="media/photo_1_petite.jpg" alt="Combat dans la salle des piliers" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_2.jpg"><img src="media/photo_2_petite.jpg" alt="Les morts arrivent par la porte" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_3.jpg"><img src="media/photo_3_petite.jpg" alt="Un couloir des caves" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_4.jpg"><img src="media/photo_4_petite.jpg" alt="Le Gardien entre en rage" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_5.jpg"><img src="media/photo_5_petite.jpg" alt="Le Gardien s'effondre" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_6.jpg"><img src="media/photo_6_petite.jpg" alt="Dehors, dans les ruines" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_7.jpg"><img src="media/photo_7_petite.jpg" alt="Les ruines et la forêt dans la brume" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_8.jpg"><img src="media/photo_8_petite.jpg" alt="Le cimetière" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_9.jpg"><img src="media/photo_9_petite.jpg" alt="Le village abandonné" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_10.jpg"><img src="media/photo_10_petite.jpg" alt="Un mort dans le village" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_11.jpg"><img src="media/photo_11_petite.jpg" alt="Corps à corps au milieu des ruines" loading="lazy" width="640" height="360"></button>
+      </div>
+    </div>
+  </section>
+
+  <section id="telecharger" class="bande">
+    <div class="contenu">
+      <h2>Télécharger</h2>
+      <p class="intro">Le jeu est gratuit et encore en développement : il change souvent. Ces liens donnent toujours la dernière version construite.</p>
+      <div class="telecharger">
+        <div class="plateforme">
+          <h3>Meta Quest 3</h3>
+          <ol>
+            <li>Active le mode développeur du casque (appli Meta Horizon sur le téléphone).</li>
+            <li>Branche le casque à un ordinateur et installe le fichier avec SideQuest ou Meta Quest Developer Hub.</li>
+            <li>Dans le casque : Bibliothèque › Sources inconnues › Jeu VR Tir.</li>
+          </ol>
+          <a class="bouton rouge" href="https://github.com/janintibo-art/jeu-vr-tir/releases/download/derniere-version/jeu_vr_tir_quest3.apk">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
+            <span>Version Quest 3<small>fichier .apk</small></span>
+          </a>
+        </div>
+        <div class="plateforme">
+          <h3>PC Windows</h3>
+          <ol>
+            <li>Avec un casque relié au PC (Quest Link, Air Link ou SteamVR) : le jeu passe en VR tout seul.</li>
+            <li>Sans casque : on joue à l'écran, au clavier et à la souris.</li>
+            <li>Windows peut afficher un avertissement au premier lancement : « Informations complémentaires » › « Exécuter quand même ».</li>
+          </ol>
+          <a class="bouton rouge" href="https://github.com/janintibo-art/jeu-vr-tir/releases/download/derniere-version/jeu_vr_tir.exe">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
+            <span>Version PC<small>fichier .exe</small></span>
+          </a>
+        </div>
+      </div>
+      <p class="intro" style="margin-top:1.6rem">Code source et versions : <a href="https://github.com/janintibo-art/jeu-vr-tir">le dépôt GitHub du jeu</a>.</p>
+    </div>
+  </section>
+
+  <section id="commandes">
+    <div class="contenu">
+      <h2>Commandes</h2>
+      <div class="table-defile">
+        <table class="commandes">
+          <thead><tr><th>Action</th><th>Casque VR</th><th>Écran (PC)</th></tr></thead>
+          <tbody>
+            <tr><td>Se déplacer</td><td>Stick gauche</td><td>Z Q S D (ou W A S D)</td></tr>
+            <tr><td>Tourner</td><td>Stick droit (par crans)</td><td>Souris</td></tr>
+            <tr><td>Tirer</td><td>Gâchette droite</td><td>Clic gauche</td></tr>
+            <tr><td>Frapper à la hache</td><td>Le geste, avec le bras</td><td>Clic gauche</td></tr>
+            <tr><td>Changer d'arme</td><td>Bouton B</td><td>1 / 2, A ou molette</td></tr>
+            <tr><td>Prendre / utiliser</td><td>Gâchette de saisie</td><td>E</td></tr>
+            <tr><td>Lampe</td><td>Bouton A</td><td>F</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="soutenir" class="soutenir">
+    <div class="contenu">
+      <h2>Soutenir le projet</h2>
+      <p class="intro">Le jeu est fait par une seule personne, sur son temps libre. Si tu l'aimes, tu peux aider à le faire grandir : nouveaux niveaux, nouveaux monstres, nouvelles armes.</p>
+      <div class="boutons">
+        <a class="bouton rouge" href="https://github.com/sponsors/janintibo-art">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.2C.3 8.6 2.2 4.5 6 4.5c2.2 0 3.6 1.2 4.4 2.4h3.2c.8-1.2 2.2-2.4 4.4-2.4 3.8 0 5.7 4.1 4 7.3C19.5 16.4 12 21 12 21z"/></svg>
+          Devenir sponsor sur GitHub
+        </a>
+        <a class="bouton" href="https://github.com/janintibo-art">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.3 4.9 18.3 5.2 18.3 5.2c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></svg>
+          Mon GitHub
+        </a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="contenu">
+    Jeu VR Tir · fait avec <a href="https://godotengine.org">Godot</a> ·
+    <a href="https://github.com/janintibo-art">github.com/janintibo-art</a>
+  </div>
+</footer>
+
+<dialog id="zoom" aria-label="Photo agrandie"><img alt=""></dialog>
+<script>
+  // Agrandir une photo : clic dessus, puis clic n'importe où (ou Échap) pour fermer.
+  const zoom = document.getElementById('zoom');
+  const big = zoom.querySelector('img');
+  document.getElementById('galerie').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    big.src = b.dataset.grand;
+    big.alt = b.querySelector('img').alt;
+    zoom.showModal();
+  });
+  zoom.addEventListener('click', () => zoom.close());
+</script>
+</body>
+</html>

@@ -181,6 +181,11 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 	head.add_child(_msg)
 
 
+## Cache la montre de mesure (fps, PV...) : pour les photos et vidéos.
+func hide_hud() -> void:
+	_hud.visible = false
+
+
 ## Affiche un message quelques secondes.
 func message(text: String, seconds: float) -> void:
 	_msg.text = text

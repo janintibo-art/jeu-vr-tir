@@ -3,6 +3,8 @@ name: Construire le jeu
 on:
   push:
     branches: [main]
+    # La page du jeu (docs/) ne demande pas de reconstruire le jeu.
+    paths-ignore: ["docs/**", "README.md"]
   workflow_dispatch:
 
 env:
@@ -153,3 +155,34 @@ jobs:
         with:
           name: journaux_quest
           path: "*.log"
+
+  # Les fichiers à télécharger de la page du jeu : une seule « version »
+  # (release) nommée derniere-version, remplacée à chaque construction.
+  # Le .exe suffit pour publier ; le .apk est ajouté s'il a été construit.
+  publier:
+    name: Publier les téléchargements
+    needs: [pc, quest]
+    if: always() && needs.pc.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Récupérer le .exe et le .apk
+        uses: actions/download-artifact@v5
+        with:
+          pattern: jeu_vr_tir_*
+          path: sortie
+          merge-multiple: true
+
+      - name: Mettre à jour « derniere-version »
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -lh sortie
+          if ! gh release view derniere-version > /dev/null 2>&1; then
+            gh release create derniere-version --title "Dernière version" --notes "Première publication." --latest --target "$GITHUB_SHA"
+          fi
+          gh release upload derniere-version sortie/* --clobber
+          gh release edit derniere-version --notes "Construite automatiquement le $(date -u '+%d/%m/%Y à %H:%M') (UTC), à partir du commit ${GITHUB_SHA::7}. Quest 3 : jeu_vr_tir_quest3.apk. PC Windows : jeu_vr_tir.exe."

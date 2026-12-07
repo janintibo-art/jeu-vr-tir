@@ -401,6 +401,18 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
   servent pas ; le script ne tourne que quand il y a du sang à l'écran.
   Effacé à chaque changement de niveau.
 
+### 2026-12-07 — Page du jeu (GitHub Pages) et option --propre (v16-v17)
+- Option `--propre` : cache la montre de mesure (fps, PV...) pour de belles
+  photos et vidéos. Vidéo tournée avec le Movie Maker de Godot :
+  `--write-movie video.avi --fixed-fps 30 --quit-after N -- --bench --propre`.
+- Le dépôt est **public**. La page du jeu est dans `docs/` (GitHub Pages :
+  branche main, dossier /docs) : https://janintibo-art.github.io/jeu-vr-tir/
+  Vidéo, photos, boutons de téléchargement Quest 3 / PC, commandes, Sponsor.
+- Téléchargements automatiques : le travail `publier` de build.yml met le
+  .exe et le .apk de chaque construction réussie dans la version (release)
+  `derniere-version`, toujours la même adresse. Modifier seulement `docs/`
+  ne relance pas la construction du jeu.
+
 ## Points d'attention
 
 - Le corps du joueur suit la tête mais ne bloque pas la marche réelle

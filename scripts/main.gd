@@ -8,6 +8,7 @@ extends Node3D
 ##   --niveau=N       commence au niveau N du donjon (1 à 4)
 ##   --duree=S        durée du test --bench en secondes (40 par défaut)
 ##   --photos=N       nombre de photos en mode --capture (4 par défaut)
+##   --propre         cache la petite montre de mesure (pour de belles photos / vidéos)
 ##   --couloir        ancien couloir sans fin du prototype (au lieu du donjon)
 ## Exemple : Godot.exe --path . -- --capture --dossier=C:\photos
 
@@ -50,6 +51,8 @@ func _ready() -> void:
 	add_child(player)
 	player.setup(vr, bench or capture)
 	player.global_position = Vector3(0, 0.05, -2.0)
+	if args.has("--propre"):
+		player.hide_hud()
 
 	if args.has("--couloir"):
 		world = ChunkStreamer.new()
