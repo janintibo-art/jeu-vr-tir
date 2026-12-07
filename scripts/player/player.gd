@@ -22,6 +22,7 @@ var gun: Gun
 var axe: Hache
 var weapon := 0            # 0 = pistolet, 1 = hache
 var flashlight: SpotLight3D
+var blood: SangVisage      # sang sur le visage
 
 var _origin: XROrigin3D
 var _left: XRController3D
@@ -146,6 +147,9 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 	_hurt.visible = false
 	head.add_child(_hurt)
 
+	blood = SangVisage.new()
+	head.add_child(blood)
+
 	# Fondu au noir (changement de niveau).
 	_fade_mat = StandardMaterial3D.new()
 	_fade_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -188,6 +192,8 @@ func message(text: String, seconds: float) -> void:
 ## Fondu vers le noir (to = 1) ou depuis le noir (to = 0).
 func fade(to: float, seconds: float) -> void:
 	_fade.visible = true
+	if to > 0.0:
+		blood.clear()
 	var tw := create_tween()
 	tw.tween_property(_fade_mat, "albedo_color:a", to, seconds)
 	await tw.finished
@@ -197,6 +203,7 @@ func fade(to: float, seconds: float) -> void:
 func hurt(dmg: int) -> void:
 	hp -= dmg
 	_hurt_t = 0.5
+	blood.splash(clampf(dmg / 20.0, 0.3, 1.0))
 	Sons.play(&"coup", head.global_position, 0.0, 0.05)
 	_hurt.visible = true
 	if vr:
@@ -214,6 +221,12 @@ func _on_right_button(action: String) -> void:
 		flashlight.visible = not flashlight.visible
 	elif action == "by_button":
 		switch_weapon(1 - weapon)
+
+
+## Du sang gicle sur le visage. "from" = d'où il vient (pour le côté).
+func blood_face(force: float, from: Vector3) -> void:
+	var local := head.global_transform.affine_inverse() * from
+	blood.splash(force, clampf(local.x * 2.0, -1.0, 1.0))
 
 
 ## Prend le pistolet (0) ou la hache (1).

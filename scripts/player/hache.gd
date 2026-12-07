@@ -205,6 +205,9 @@ func _track_hand(delta: float) -> void:
 func _deal(col: Object, pos: Vector3, dir: Vector3, power: int) -> void:
 	col.call("hit", pos, dir, power)
 	Sons.play(&"chair", pos, 4.0, 0.15)
+	# Un coup de hache, ça gicle : sang sur le visage.
+	if shooter and shooter.has_method("blood_face"):
+		shooter.call("blood_face", 0.7 if power < 3 else 1.0, pos)
 	_cd = COOLDOWN
 	if on_hit.is_valid():
 		on_hit.call(0.9)

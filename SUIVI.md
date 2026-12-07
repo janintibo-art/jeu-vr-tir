@@ -391,6 +391,16 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
   Testé dans le cloud : 4 niveaux et le boss sans erreur, chiens tués à la
   hache et au pistolet. Le geste VR reste à essayer dans le casque.
 
+### 2026-12-07 — Sang sur le visage (v15)
+- `scripts/player/sang_visage.gd` : taches et gouttes de sang collées devant
+  les yeux (à 30 cm), qui coulent vers le bas, foncent en séchant et
+  s'effacent en 2,5 à 4,5 s. Elles arrivent du côté d'où vient le sang.
+- Déclencheurs : coup de hache (grosse giclée), tir à moins de 2,5 m
+  (7 fois sur 10, plus fort de près), coup reçu.
+- Léger : 16 petits carrés créés une fois pour toutes, cachés quand ils ne
+  servent pas ; le script ne tourne que quand il y a du sang à l'écran.
+  Effacé à chaque changement de niveau.
+
 ## Points d'attention
 
 - Le corps du joueur suit la tête mais ne bloque pas la marche réelle
