@@ -1,5 +1,6 @@
 class_name DonjonPlan
-## Le plan du donjon, écrit à la main : 3 niveaux sous terre, puis les ruines dehors.
+## Le plan du donjon, écrit à la main : 3 niveaux sous terre, les ruines dehors,
+## puis le vieil asile psychiatrique.
 ##
 ## Coordonnées en mètres, vues de dessus : x vers la droite, z vers le bas
 ## (on avance vers les z négatifs, comme dans le couloir du prototype).
@@ -16,6 +17,7 @@ class_name DonjonPlan
 ##            ou "ruines" (dehors : pas de plafond, murs cassés, verdure)
 ##   deco     "", "caisses", "cercueils", "chaines" (objets le long des murs)
 ##            ou "blocs" (pierres tombées, un peu partout)
+##            asile : "lits", "baignoires", "tables", "fauteuils", "brancards"
 ##   zombies  nombre de monstres qui y dorment
 ##   monstres (facultatif) proportions de sortes de monstres pour cette zone
 ##   boss     (facultatif) [x, z] : le Gardien attend ici (voir boss.gd)
@@ -23,6 +25,8 @@ class_name DonjonPlan
 ## Champs d'un niveau :
 ##   dehors   (facultatif) true : ciel brumeux, soleil, forêt autour
 ##   ciel     couleur du ciel et de la brume (dehors)
+##   asile    (facultatif) true : faïence, damier, néons froids (voir asile.gd)
+##   lumiere  (facultatif) couleur des lampes ; pannes : part des lampes qui clignotent
 ##   fin      (facultatif) message quand on quitte le niveau par la sortie
 ##   monstres proportions des sortes de monstres (voir Zombie.KINDS) :
 ##            zombie, cadavre (faux mort qui se relève), cracheur, colosse, chien
@@ -36,6 +40,7 @@ class_name DonjonPlan
 ##            {"type": "plaque",   "id", "zone", "x", "z", "pierre"} dalle à enfoncer
 ##            {"type": "symboles", "id", "zone", "x", "z", "code", "depart"} 3 signes à aligner
 ##            {"type": "fresque",  "id", "zone", "x", "z", "de", "texte"} la solution, peinte
+##            {"type": "ecrit",    "id", "zone", "x", "z", "texte"} mots écrits au sang (ambiance)
 
 const DOOR_W := 1.8      # largeur d'une porte
 const DOOR_H := 2.6      # hauteur d'une porte
@@ -209,12 +214,84 @@ static func niveaux() -> Array:
 			],
 			# La dernière sortie, en haut de la tour : quand la tour est nettoyée.
 			"sortie": {"zone": "I", "x": 40, "z": -144, "vider": ["I"]},
-			"fin": "Tu as quitté le donjon.\nTu as survécu !",
+			"fin": "Au bout du chemin, derrière la tour,\nun vieil asile t'attend...",
 			"enigmes": [
 				{"type": "levier", "id": "lev3", "zone": "C", "x": 10, "z": -44,
 					"message": "Le portail grince au bout du cloître..."},
 				{"type": "cle", "id": "cle3", "zone": "G", "x": 46, "z": -70,
 					"message": "Une vieille clé, sur une tombe fraîchement ouverte."},
+			],
+		},
+		{
+			"nom": "Niveau 5 : l'asile",
+			"asile": true,
+			"teinte": Color(1.0, 1.0, 1.0),
+			"ambiance": Color(0.22, 0.27, 0.3),
+			"lumiere": Color(0.72, 0.9, 1.0),
+			"pannes": 0.55,
+			"coureurs": 0.3,
+			"monstres": {"zombie": 0.45, "cadavre": 0.2, "cracheur": 0.15, "colosse": 0.1, "chien": 0.1},
+			"depart": Vector3(0, 0, -1.5),
+			"zones": {
+				"A": {"nom": "Perron de l'asile", "r": [-4, -8, 4, 0], "h": 4.0, "style": "salle", "deco": "", "zombies": 0},
+				"B": {"nom": "Hall d'accueil", "r": [-10, -24, 10, -8], "h": 6.0, "style": "salle", "deco": "fauteuils", "zombies": 4},
+				"C": {"nom": "Couloir des cellules", "r": [-1.5, -48, 1.5, -24], "h": 3.2, "style": "couloir", "deco": "", "zombies": 1},
+				# Six cellules : un patient enfermé dans chacune. Il sort quand on passe.
+				"W1": {"nom": "Cellule 1", "r": [-5.5, -30, -1.5, -26], "h": 3.0, "style": "salle", "deco": "lits", "zombies": 1},
+				"W2": {"nom": "Cellule 3", "r": [-5.5, -36, -1.5, -32], "h": 3.0, "style": "salle", "deco": "lits", "zombies": 1},
+				"W3": {"nom": "Cellule 5", "r": [-5.5, -42, -1.5, -38], "h": 3.0, "style": "salle", "deco": "lits", "zombies": 1},
+				"E1": {"nom": "Cellule 2", "r": [1.5, -30, 5.5, -26], "h": 3.0, "style": "salle", "deco": "lits", "zombies": 1},
+				"E2": {"nom": "Cellule 4", "r": [1.5, -36, 5.5, -32], "h": 3.0, "style": "salle", "deco": "lits", "zombies": 1},
+				"E3": {"nom": "Cellule 6", "r": [1.5, -42, 5.5, -38], "h": 3.0, "style": "salle", "deco": "lits", "zombies": 1},
+				"D": {"nom": "Réfectoire", "r": [-12, -62, 12, -48], "h": 4.5, "style": "salle", "deco": "tables", "zombies": 6},
+				"E": {"nom": "Couloir de l'infirmerie", "r": [12, -56.5, 26, -53.5], "h": 3.2, "style": "couloir", "deco": "", "zombies": 1},
+				# Les "morts" sur les lits de l'infirmerie se relèvent.
+				"F": {"nom": "Infirmerie", "r": [26, -68, 38, -44], "h": 4.0, "style": "salle", "deco": "lits", "zombies": 6,
+					"monstres": {"cadavre": 0.6, "zombie": 0.3, "cracheur": 0.1}},
+				"G": {"nom": "Couloir des bains", "r": [-26, -56.5, -12, -53.5], "h": 3.2, "style": "couloir", "deco": "", "zombies": 1},
+				"H": {"nom": "Hydrothérapie", "r": [-38, -68, -26, -44], "h": 4.0, "style": "salle", "deco": "baignoires", "zombies": 5},
+				"I": {"nom": "Couloir du bloc", "r": [-1.5, -74, 1.5, -62], "h": 3.2, "style": "couloir", "deco": "", "zombies": 1},
+				"J": {"nom": "Bloc opératoire", "r": [-9, -88, 9, -74], "h": 4.0, "style": "salle", "deco": "brancards", "zombies": 6,
+					"monstres": {"colosse": 0.3, "zombie": 0.4, "cracheur": 0.3}},
+				"K": {"nom": "Couloir des agités", "r": [-1.5, -102, 1.5, -88], "h": 3.2, "style": "couloir", "deco": "", "zombies": 2},
+				"L": {"nom": "Pavillon des agités", "r": [-10, -120, 10, -102], "h": 5.0, "style": "salle", "deco": "fauteuils", "zombies": 8,
+					"monstres": {"chien": 0.3, "zombie": 0.4, "colosse": 0.15, "cracheur": 0.15}},
+			},
+			"portes": [
+				["A", "B", 0, -8],
+				["B", "C", 0, -24],
+				["C", "W1", -1.5, -28],
+				["C", "W2", -1.5, -34],
+				["C", "W3", -1.5, -40],
+				["C", "E1", 1.5, -28],
+				["C", "E2", 1.5, -34],
+				["C", "E3", 1.5, -40],
+				["C", "D", 0, -48],
+				["D", "E", 12, -55],
+				["E", "F", 26, -55],
+				["D", "G", -12, -55, {"verrous": ["cle5"],
+					"indice": "Les bains sont fermés à clé.\nL'infirmière l'avait toujours sur elle..."}],
+				["G", "H", -26, -55],
+				["D", "I", 0, -62, {"verrous": ["sym5"],
+					"indice": "Trois signes gardent le bloc opératoire.\nLes patients des bains les connaissaient."}],
+				["I", "J", 0, -74],
+				["J", "K", 0, -88, {"vider": ["J"]}],
+				["K", "L", 0, -102],
+			],
+			"sortie": {"zone": "L", "x": 0, "z": -117, "vider": ["L"]},
+			"fin": "Tu t'es échappé de l'asile.\nTu as survécu !",
+			"enigmes": [
+				{"type": "cle", "id": "cle5", "zone": "F", "x": 36.5, "z": -66,
+					"message": "La clé de l'infirmière, poisseuse de sang."},
+				{"type": "fresque", "id": "fr5", "zone": "H", "x": -38, "z": -50, "de": "sym5",
+					"texte": "ils nous ont appris ces signes avant de nous noyer"},
+				{"type": "symboles", "id": "sym5", "zone": "D", "x": -7, "z": -61.9,
+					"code": [2, 0, 3], "depart": [0, 0, 0]},
+				{"type": "ecrit", "id": "ec1", "zone": "B", "x": 6, "z": -24, "texte": "ILS NE SONT PAS MORTS"},
+				{"type": "ecrit", "id": "ec2", "zone": "C", "x": 1.5, "z": -45, "texte": "AIDEZ-MOI", "taille": 90},
+				{"type": "ecrit", "id": "ec3", "zone": "D", "x": 12, "z": -53.5, "texte": "NE MANGEZ PAS", "taille": 90},
+				{"type": "ecrit", "id": "ec4", "zone": "J", "x": -9, "z": -80, "texte": "LE DOCTEUR\nN'EST JAMAIS PARTI", "taille": 80},
+				{"type": "ecrit", "id": "ec5", "zone": "L", "x": 10, "z": -110, "texte": "PERSONNE NE SORT"},
 			],
 		},
 	]

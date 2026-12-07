@@ -170,7 +170,8 @@ func keep_points(zi: int) -> Array:
 	var out := []
 	for id: String in defs:
 		var d: Dictionary = defs[id]
-		if d["zone"] == zi:
+		# Les mots et les fresques sont peints au mur : pas besoin de passage.
+		if d["zone"] == zi and not ["ecrit", "fresque"].has(d["type"]):
 			out.append(d["pos"])
 	return out
 
@@ -189,6 +190,7 @@ func build_zone(zi: int, root: Node3D) -> void:
 			"plaque": _nodes[id] = _make_plate(id, root)
 			"symboles": _nodes[id] = _make_symbols(id, root)
 			"fresque": _nodes[id] = _make_fresco(id, root)
+			"ecrit": _nodes[id] = _make_writing(id, root)
 	for id: String in items:
 		var it: Dictionary = items[id]
 		if it["zone"] == zi and it["node"] == null and id != held_id:
@@ -379,6 +381,24 @@ func _make_fresco(id: String, root: Node3D) -> Node3D:
 	label.position = Vector3(0, -0.75, 0.02)
 	node.add_child(label)
 	return node
+
+
+## Des mots écrits au sang sur le mur (rien à résoudre : juste pour l'ambiance).
+func _make_writing(id: String, root: Node3D) -> Node3D:
+	var d: Dictionary = defs[id]
+	var spot := _wall_spot(d)
+	var label := Label3D.new()
+	label.name = "Ecrit_" + id
+	label.text = d.get("texte", "")
+	label.font_size = int(d.get("taille", 110))
+	label.pixel_size = 0.005
+	label.modulate = Color(0.42, 0.01, 0.0)
+	label.outline_size = 0
+	label.shaded = true
+	label.transform = Transform3D(_facing(spot[1]).rotated(spot[1], randf_range(-0.12, 0.12)),
+			(spot[0] as Vector3) + (spot[1] as Vector3) * 0.02 + Vector3(0, float(d.get("y", 1.6)), 0))
+	root.add_child(label)
+	return label
 
 
 func _make_item(id: String) -> Node3D:

@@ -179,6 +179,8 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 		_graves(data, deco, rng, x0, z0, x1, z1, keep, obstacles, boxes)
 	elif kind == "maisons":
 		_houses(deco, rng, x0, z0, x1, z1, keep, obstacles, boxes)
+	elif Asile.KINDS.has(kind):
+		_furniture(kind, deco, rng, x0, z0, x1, z1, keep, obstacles, boxes)
 	elif kind == "chaines":
 		# Chaînes qui pendent du plafond (pas de collision : on passe au travers).
 		for i in int(clampf(area / 10.0, 6.0, 40.0)):
@@ -219,7 +221,7 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 			"pos": s,
 			"energy": 2.2 if style == "arene" else (1.7 if big else 1.4),
 			"range": 16.0 if style == "arene" else (clampf(sqrt(area / spots.size()) * 1.15, 8.0, 13.0) if big else 8.0),
-			"broken": rng.randf() < 0.35,
+			"broken": rng.randf() < float(inp.get("pannes", 0.35)),
 			"seed": rng.randf() * 100.0,
 			"chain": maxf(0.0, h - 0.4 - s.y - 0.35),
 		})
@@ -493,6 +495,64 @@ static func _houses(deco: Array[Transform3D], rng: RandomNumberGenerator, x0: fl
 				deco.append(Transform3D(Basis.from_scale(size), c))
 				boxes.append([c, size])
 				u = e
+
+
+## L'asile : lits et baignoires le long des murs, tables du réfectoire en
+## rangées, fauteuils roulants et brancards abandonnés n'importe où (parfois
+## renversés). Les meubles ont leur origine au sol ; leur long côté suit z.
+static func _furniture(kind: String, deco: Array[Transform3D], rng: RandomNumberGenerator, x0: float, z0: float,
+		x1: float, z1: float, keep: Array, obstacles: Array[Vector3], boxes: Array) -> void:
+	var size: Vector3 = Asile.SIZES[kind]
+	var spots: Array = []          # [position, axe du long côté]
+	if kind == "lits" or kind == "baignoires":
+		var step := 1.5 if kind == "lits" else 2.4
+		var out := size.z * 0.5 + 0.05 if kind == "lits" else size.x * 0.5 + 0.1
+		for sd: Array in [[Vector3(0, 0, z0), Vector3(0, 0, 1), true], [Vector3(0, 0, z1), Vector3(0, 0, -1), true],
+				[Vector3(x0, 0, 0), Vector3(1, 0, 0), false], [Vector3(x1, 0, 0), Vector3(-1, 0, 0), false]]:
+			var n: Vector3 = sd[1]
+			var a: float = (x0 if sd[2] else z0) + 1.0
+			var b: float = (x1 if sd[2] else z1) - 1.0
+			var t := a + rng.randf_range(0.0, step * 0.5)
+			while t <= b:
+				var base: Vector3 = sd[0]
+				var p := Vector3(t, 0, base.z) if sd[2] else Vector3(base.x, 0, t)
+				p += n * out
+				# Lit : la tête contre le mur. Baignoire : couchée le long du mur.
+				var axis := n if kind == "lits" else Vector3(n.z, 0, n.x)
+				spots.append([p, axis])
+				t += step
+	elif kind == "tables":
+		# Rangées perpendiculaires au grand côté, serrées (2,2 m entre tables).
+		var px := x0 + 2.0
+		while px <= x1 - 2.0:
+			var pz := z0 + 2.6
+			while pz <= z1 - 2.4:
+				spots.append([Vector3(px, 0, pz), Vector3(0, 0, 1)])
+				pz += 3.0
+			px += 2.2
+	else:
+		for i in int(clampf((x1 - x0) * (z1 - z0) / 16.0, 2.0, 9.0)):
+			var p := Vector3(rng.randf_range(x0 + 1.0, x1 - 1.0), 0, rng.randf_range(z0 + 1.0, z1 - 1.0))
+			var ang := rng.randf() * TAU
+			spots.append([p, Vector3(sin(ang), 0, cos(ang))])
+	for sp: Array in spots:
+		var p: Vector3 = sp[0]
+		var clear := 1.5 if kind == "tables" else 1.2
+		if rng.randf() < 0.12 or _near_path(p, keep, clear) or _near_any(p, obstacles, 1.2):
+			continue
+		var axis: Vector3 = sp[1]
+		var b := Basis.looking_at(-axis, Vector3.UP).rotated(Vector3.UP, rng.randf_range(-0.1, 0.1))
+		var tipped := kind == "fauteuils" and rng.randf() < 0.3
+		if tipped:
+			b = b.rotated(axis.cross(Vector3.UP).normalized(), 1.45)
+			p.y = 0.33
+		deco.append(Transform3D(b, p))
+		var along_z := absf(axis.z) >= absf(axis.x)
+		var bs := Vector3(size.x, size.y, size.z) if along_z else Vector3(size.z, size.y, size.x)
+		if tipped:
+			bs = Vector3(0.8, 0.6, 0.8)
+		boxes.append([Vector3(p.x, bs.y * 0.5, p.z), bs])
+		obstacles.append(p)
 
 
 ## Un côté de mur en ruine, de "a" à "b" : des morceaux de 0,7 à 2 m, chacun

@@ -428,3 +428,13 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Sang sur le visage trop présent : moins de taches (1 à 5), plus petites, plus transparentes, toujours sur les bords de la vue (jamais au centre). Tir de près : 35 % de chances au lieu de 70 %. Hache : force réduite.
 - Porte vue « à mi-hauteur » : c'était le battant encore en train de monter quand le joueur passe dessous. La porte s'ouvre maintenant plus tôt (4,2 m au lieu de 3,2) et plus vite (0,5 s au lieu de 0,9) ; elle est en haut avant qu'on arrive. Vérifié par photos devant les 8 portes du niveau 4.
 - Testé dans le cloud : niveau 1 et niveau 4 (jusqu'à la sortie de la tour) sans erreur.
+
+## v19 (2026-12-07) : niveau 5, l'asile (demande de Tibo)
+
+- Après la tour du niveau 4 (« Au bout du chemin, derrière la tour, un vieil asile t'attend... »), niveau 5 : l'asile psychiatrique. 18 zones : perron, hall d'accueil, couloir des cellules (6 cellules avec un patient enfermé dans chacune), réfectoire, infirmerie (faux cadavres sur les lits), couloir des bains, hydrothérapie, couloir du bloc, bloc opératoire, couloir et pavillon des agités (sortie finale).
+- scripts/world/asile.gd (class Asile, préparé au lancement comme Nature) : faïence blanche sale (carreaux tombés, coulures de rouille), damier noir et blanc, plâtre taché, néons froids. Meubles en code (un ArrayMesh, une surface par matière, dessinés en MultiMesh) : lits en fer avec sangle, fauteuils roulants (parfois renversés), tables de réfectoire avec bancs, baignoires d'eau rouge avec sangles, brancards.
+- Nouveaux champs de niveau : "asile", "lumiere" (couleur des lampes), "pannes" (part des lampes qui clignotent, 55 % ici). Nouvelles déco : "lits", "baignoires", "tables", "fauteuils", "brancards" (DonjonBuilder._furniture).
+- Nouvelle « énigme » "ecrit" : des mots écrits au sang sur les murs (ILS NE SONT PAS MORTS, AIDEZ-MOI, NE MANGEZ PAS...). Les écrits et fresques ne réservent plus de passage dans la salle (keep_points).
+- Énigmes : la clé de l'infirmière (infirmerie) ouvre les bains ; la fresque des bains donne l'ordre des 3 signes du réfectoire, qui ouvrent le bloc opératoire. Le bloc doit être vidé pour continuer.
+- docs/.gdignore : Godot ignore la page du jeu (plus de .import dans docs).
+- Testé dans le cloud : niveau 4 → 5 et niveau 5 jusqu'à la sortie (66 s en bench), sans erreur ; photos vérifiées.

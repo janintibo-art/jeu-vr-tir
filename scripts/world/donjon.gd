@@ -83,6 +83,7 @@ func _ready() -> void:
 	# Textures du dehors préparées dès le départ : sinon un à-coup d'une
 	# demi-seconde en arrivant au niveau 4.
 	Nature.init()
+	Asile.init()
 	_init_shared()
 	enigmes = Enigmes.new()
 	enigmes.name = "Enigmes"
@@ -288,6 +289,14 @@ func _setup_level_materials() -> void:
 		col.uv1_world_triplanar = true
 		col.uv1_scale = Vector3(0.4, 0.4, 0.4)
 		_mats["pilier"] = col
+	if _lv.get("asile", false):
+		# L'asile : faïence sale, damier, plâtre taché, néons froids.
+		Asile.init()
+		_mats["mur"] = Asile.mat_wall
+		_mats["sol"] = Asile.mat_floor
+		_mats["plafond"] = Asile.mat_ceiling
+		_mats["pilier"] = Asile.mat_pillar
+		_mats["lampe"] = Asile.mat_neon
 
 
 ## L'ambiance du niveau : noir des caves, ou ciel brumeux du dehors avec un
@@ -744,6 +753,7 @@ func _request_zone(zi: int, prio: int) -> void:
 		"x0": zn["x0"], "z0": zn["z0"], "x1": zn["x1"], "z1": zn["z1"], "h": zn["h"],
 		"style": zn["style"], "deco": zn["deco"], "max": zn["max"],
 		"seed": hash(str(level) + zn["id"]),
+		"pannes": float(_lv.get("pannes", 0.35)),
 		"doors": [], "keep": [],
 	}
 	for di: int in zn["doors"]:
@@ -887,6 +897,7 @@ func _build_objects(zi: int, serial: int, data: Dictionary) -> void:
 		"cercueils": deco_mesh = _mesh_coffin
 		"chaines": deco_mesh = _mesh_chain
 		"blocs", "tombes", "maisons": deco_mesh = Nature.mesh_block
+		_: deco_mesh = Asile.meshes.get(String(data["deco_kind"]))
 	if deco_mesh:
 		var stone_deco: bool = ["blocs", "tombes", "maisons"].has(data["deco_kind"])
 		var deco_mat: Material = _mats["pilier"] if stone_deco else null
@@ -953,6 +964,8 @@ func _build_lamps(zi: int, serial: int, data: Dictionary) -> void:
 		var pos: Vector3 = l["pos"]
 		var lamp := MeshInstance3D.new()
 		lamp.mesh = Kit.mesh_lamp
+		if _mats.has("lampe"):
+			lamp.material_override = _mats["lampe"]
 		lamp.position = pos + Vector3(0, 0.35, 0)
 		root.add_child(lamp)
 		if l["chain"] > 0.0:
@@ -963,7 +976,7 @@ func _build_lamps(zi: int, serial: int, data: Dictionary) -> void:
 			root.add_child(ch)
 		var light := OmniLight3D.new()
 		light.position = pos
-		light.light_color = Color(1.0, 0.8, 0.55)
+		light.light_color = _lv.get("lumiere", Color(1.0, 0.8, 0.55))
 		light.light_energy = l["energy"]
 		light.omni_range = l["range"]
 		light.omni_attenuation = 1.5
