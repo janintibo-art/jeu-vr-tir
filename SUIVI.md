@@ -498,3 +498,9 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Page du jeu : logo, icône, bouton « Installer pour PC », lignes Recharger et Pause dans les commandes.
 - Grand huit (retour du test PC de la v24) : lampes plus fortes, phare du wagon plus puissant, ambiance un peu plus claire, réserve de 32 zombies et départ seulement quand la réserve est prête (fini les créations en urgence).
 - Testé : niveaux 1, 3, 5 et 7 en bench sans erreur de script ; mort et reprise du niveau (test forcé) ; photo du menu ; installeur compilé avec makensis.
+
+## v26 (2026-12-07) : des cris dans le menu et l'installeur (demande de Tibo)
+
+- Nouveaux sons fabriqués à partir de ceux du jeu (ffmpeg : plus aigus, écho) : cri_1 et cri_2 (Sons "cri"), hurlement (Sons "hurlement").
+- Menu : un cri à l'ouverture du jeu ; des grognements, aboiements et cris autour du joueur, dans le noir, toutes les 5 à 12 s ; petit bruit en survolant une ligne, bruit de chair au clic, hurlement quand on lance une partie. Les sons marchent aussi en pause (Sons tourne jeu figé).
+- Installeur : cri à l'ouverture, grognements sourds en boucle pendant l'installation, hurlement sur la page de fin (et à l'ouverture du désinstalleur). Case « Couper les cris et les bruits » sur la page d'accueil. Fichiers : assets/logo/installeur/accueil.wav, ambiance.wav, fin.wav (joués par Windows avec PlaySound).

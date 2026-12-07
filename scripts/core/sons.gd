@@ -24,6 +24,8 @@ const LIBRARY := {
 	&"pas": ["pas_1", "pas_2", "pas_3", "pas_4"],
 	&"hache": ["hache"],
 	&"chien": ["chien_1", "chien_2"],
+	&"cri": ["cri_1", "cri_2"],
+	&"hurlement": ["hurlement"],
 }
 
 var neon_stream: AudioStream
@@ -36,6 +38,8 @@ var _last_growl_ms := -10000
 
 
 func _ready() -> void:
+	# Les cris du menu pause doivent s'entendre, jeu figé.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_buses()
 	for i in VOICES:
 		var v := AudioStreamPlayer3D.new()

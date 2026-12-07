@@ -32,6 +32,8 @@ var _mat_bg: StandardMaterial3D
 var _mat_hl: StandardMaterial3D
 var _hl: MeshInstance3D
 var _page := ""
+var _bruit_t := 3.0          # prochain bruit de monstre autour du joueur
+var _premier_cri := true
 
 
 func _init() -> void:
@@ -111,6 +113,10 @@ func _label(size: int, col: Color) -> Label3D:
 # =====================================================================
 
 func show_main() -> void:
+	if _premier_cri:
+		# Un cri à l'ouverture du jeu (le temps que les sons soient chargés).
+		_premier_cri = false
+		get_tree().create_timer(0.8).timeout.connect(func() -> void: _bruit(&"cri", 5.0, 0.0))
 	var rows := []
 	if Sauvegarde.existe:
 		rows.append(["Continuer : %s" % _short(Sauvegarde.niveau), "continuer", Sauvegarde.niveau])
@@ -216,9 +222,15 @@ func _place() -> void:
 #  Visée et choix
 # =====================================================================
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not visible or player == null:
 		return
+	# Des monstres rôdent autour, dans le noir.
+	_bruit_t -= delta
+	if _bruit_t <= 0.0:
+		_bruit_t = randf_range(5.0, 12.0)
+		var r := randf()
+		_bruit(&"cri" if r < 0.2 else (&"chien" if r < 0.4 else &"grogne"), randf_range(4.0, 9.0), -4.0)
 	var from: Vector3
 	var dir: Vector3
 	if player.vr:
@@ -288,17 +300,30 @@ func _set_hover(i: int) -> void:
 		(_items[i]["label"] as Label3D).modulate = Color(1.0, 1.0, 1.0)
 		_hl.position = Vector3(0, float(_items[i]["y"]), 0.0015)
 		_hl.visible = true
+		Sons.play(&"coup", global_position, -22.0, 0.3)
 		if player.vr:
 			player.right_hand().trigger_haptic_pulse(&"haptic", 0.0, 0.15, 0.03, 0.0)
 	else:
 		_hl.visible = false
 
 
+## Un bruit de monstre quelque part autour de la tête (dist en mètres).
+func _bruit(key: StringName, dist: float, db: float) -> void:
+	if player == null:
+		return
+	var a := randf() * TAU
+	Sons.play(key, player.head.global_position + Vector3(cos(a), randf_range(-0.5, 0.5), sin(a)) * dist, db, 0.12)
+
+
 func _click() -> void:
 	if _hover < 0 or _hover >= _items.size():
 		return
 	var it: Dictionary = _items[_hover]
-	Sons.play(&"ricochet", global_position, -16.0, 0.3)
+	var act := String(it["action"])
+	if act in ["continuer", "nouvelle", "niveau", "recommencer"]:
+		_bruit(&"hurlement", 1.5, 2.0)        # on y va...
+	else:
+		Sons.play(&"chair", global_position, -6.0, 0.2)
 	match String(it["action"]):
 		"page_niveaux":
 			_show_levels()

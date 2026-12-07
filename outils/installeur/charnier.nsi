@@ -25,6 +25,22 @@ RequestExecutionLevel user
 BrandingText "${NOM} ${VERSION}"
 
 !include "MUI2.nsh"
+!include "nsDialogs.nsh"
+
+; --- Les cris (sons du jeu retravaillés) ---
+; Joués par Windows (PlaySound) : un seul son à la fois.
+!define SND_ASYNC_FICHIER 0x20001
+!define SND_BOUCLE 0x20009
+Var Muet
+Var CaseMuet
+
+!macro Joue fichier drapeaux
+  StrCmp $Muet "1" +2
+  System::Call 'winmm::PlaySoundW(w "$PLUGINSDIR\${fichier}", i 0, i ${drapeaux})'
+!macroend
+!macro Silence
+  System::Call 'winmm::PlaySoundW(i 0, i 0, i 0)'
+!macroend
 
 !define MUI_ICON "${IMG}/icone.ico"
 !define MUI_UNICON "${IMG}/icone.ico"
@@ -34,11 +50,15 @@ BrandingText "${NOM} ${VERSION}"
 !define MUI_HEADERIMAGE_RIGHT
 !define MUI_HEADERIMAGE_BITMAP "${IMG}/entete.bmp"
 !define MUI_ABORTWARNING
+!define MUI_CUSTOMFUNCTION_GUIINIT CrisDebut
+!define MUI_CUSTOMFUNCTION_UNGUIINIT un.CrisDebut
 !define MUI_ABORTWARNING_TEXT "Tu veux vraiment fuir avant d'entrer ?"
 
 ; --- Pages ---
 !define MUI_WELCOMEPAGE_TITLE "Bienvenue dans le CHARNIER"
 !define MUI_WELCOMEPAGE_TEXT "Sept niveaux sous terre : les caves, les catacombes, le sanctuaire du Gardien, les ruines, l'asile, le laboratoire secret... et le grand huit de l'horreur pour t'enfuir.$\r$\n$\r$\nArmé d'un pistolet, d'une hache et d'une lampe torche, résous les énigmes, massacre les morts qui marchent et abats les boss.$\r$\n$\r$\nSe joue avec un casque VR (Meta Quest par Link ou Air Link, ou tout casque SteamVR), ou sur l'écran au clavier et à la souris.$\r$\n$\r$\nDéconseillé aux âmes sensibles."
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW AccueilMontre
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE AccueilQuitte
 !insertmacro MUI_PAGE_WELCOME
 
 !define MUI_PAGE_HEADER_TEXT "Comment jouer"
@@ -56,6 +76,7 @@ BrandingText "${NOM} ${VERSION}"
 
 !define MUI_FINISHPAGE_TITLE "Le CHARNIER t'attend"
 !define MUI_FINISHPAGE_TEXT "L'installation est terminée.$\r$\n$\r$\nCasque branché : le jeu démarre en VR. Sinon, il se lance sur l'écran."
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW FinMontre
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Charnier.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Lancer CHARNIER maintenant"
 !insertmacro MUI_PAGE_FINISH
@@ -64,6 +85,57 @@ BrandingText "${NOM} ${VERSION}"
 !insertmacro MUI_UNPAGE_INSTFILES
 
 !insertmacro MUI_LANGUAGE "French"
+
+; --- Les sons pendant l'installation ---
+Function CrisDebut
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "${IMG}/accueil.wav"
+  File "${IMG}/ambiance.wav"
+  File "${IMG}/fin.wav"
+  StrCpy $Muet "0"
+  !insertmacro Joue "accueil.wav" ${SND_ASYNC_FICHIER}
+FunctionEnd
+
+Function .onGUIEnd
+  !insertmacro Silence
+FunctionEnd
+
+; Une case « Couper les cris » sur la page d'accueil (pour ceux qui
+; installent la nuit).
+Function AccueilMontre
+  ${NSD_CreateCheckbox} 120u -20u 190u 12u "Couper les cris et les bruits"
+  Pop $CaseMuet
+  SetCtlColors $CaseMuet "" "${MUI_BGCOLOR}"
+  ${NSD_OnClick} $CaseMuet MuetClic
+FunctionEnd
+
+Function MuetClic
+  ${NSD_GetState} $CaseMuet $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $Muet "1"
+    !insertmacro Silence
+  ${Else}
+    StrCpy $Muet "0"
+  ${EndIf}
+FunctionEnd
+
+; Après l'accueil : grognements sourds en boucle jusqu'à la fin.
+Function AccueilQuitte
+  !insertmacro Joue "ambiance.wav" ${SND_BOUCLE}
+FunctionEnd
+
+Function FinMontre
+  !insertmacro Joue "fin.wav" ${SND_ASYNC_FICHIER}
+FunctionEnd
+
+Function un.CrisDebut
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "${IMG}/fin.wav"
+  StrCpy $Muet "0"
+  !insertmacro Joue "fin.wav" ${SND_ASYNC_FICHIER}
+FunctionEnd
 
 ; --- Ce qui est installé ---
 Section "CHARNIER (le jeu)" SecJeu
