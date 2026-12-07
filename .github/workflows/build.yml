@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Récupérer le code
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Télécharger Godot et les modèles d'export
         timeout-minutes: 5
@@ -55,6 +57,21 @@ jobs:
         with:
           name: jeu_vr_tir_pc
           path: build/jeu_vr_tir.exe
+          if-no-files-found: error
+
+      - name: Fabriquer l'installeur Windows (NSIS)
+        timeout-minutes: 5
+        run: |
+          sudo apt-get install -y -qq nsis > /dev/null
+          cd outils/installeur
+          makensis -V2 -DVERSION="0.$(git rev-list --count HEAD 2>/dev/null || echo 25)" -DEXE=../../build/jeu_vr_tir.exe charnier.nsi
+          mv Installer_CHARNIER.exe ../../build/
+
+      - name: Publier l'installeur
+        uses: actions/upload-artifact@v5
+        with:
+          name: jeu_vr_tir_installeur
+          path: build/Installer_CHARNIER.exe
           if-no-files-found: error
 
       - name: Publier les journaux
@@ -185,4 +202,4 @@ jobs:
             gh release create derniere-version --title "Dernière version" --notes "Première publication." --latest --target "$GITHUB_SHA"
           fi
           gh release upload derniere-version sortie/* --clobber
-          gh release edit derniere-version --notes "Construite automatiquement le $(date -u '+%d/%m/%Y à %H:%M') (UTC), à partir du commit ${GITHUB_SHA::7}. Quest 3 : jeu_vr_tir_quest3.apk. PC Windows : jeu_vr_tir.exe."
+          gh release edit derniere-version --notes "Construite automatiquement le $(date -u '+%d/%m/%Y à %H:%M') (UTC), à partir du commit ${GITHUB_SHA::7}. Quest 3 : jeu_vr_tir_quest3.apk. PC Windows : Installer_CHARNIER.exe (installeur) ou jeu_vr_tir.exe (sans installation)."

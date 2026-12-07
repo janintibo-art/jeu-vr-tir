@@ -5,7 +5,9 @@ extends Node3D
 ##   --capture        joue tout seul et prend 4 photos (une toutes les 7 s), puis quitte
 ##   --bench          test automatique de 40 s : avance, vise, tire, mesure, quitte
 ##   --dossier=CHEMIN range les photos dans ce dossier (sinon user://captures)
-##   --niveau=N       commence au niveau N du donjon (1 à 7)
+##   --niveau=N       commence au niveau N du donjon (1 à 7), sans passer par le menu
+##   --menu           (avec --capture) photo du menu de départ
+##   --mortel         en mode test, le joueur peut mourir (sinon il repart à 100 PV)
 ##   --duree=S        durée du test --bench en secondes (40 par défaut)
 ##   --photos=N       nombre de photos en mode --capture (4 par défaut)
 ##   --qualite=N      qualité graphique 0 à 3 (basse, moyenne, haute, ultra)
@@ -25,13 +27,15 @@ var env: Environment
 var _think_i := 0
 var _photo_dir := "user://captures"
 var _photos_left := 4
+var menu: Menu
+var _playing := false
 
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	bench = args.has("--bench")
 	capture = args.has("--capture")
-	var start_level := 0
+	var start_level := -1
 	var bench_s := 40.0
 	for a in args:
 		if a.begins_with("--dossier="):
@@ -42,6 +46,9 @@ func _ready() -> void:
 			bench_s = a.trim_prefix("--duree=").to_float()
 		elif a.begins_with("--photos="):
 			_photos_left = a.trim_prefix("--photos=").to_int()
+	Sauvegarde.actif = not (bench or capture)
+	if Sauvegarde.actif:
+		Sauvegarde.charger()
 	Kit.init()
 	Qualite.init()
 	_setup_xr()
@@ -56,6 +63,7 @@ func _ready() -> void:
 	player.name = "Joueur"
 	add_child(player)
 	player.setup(vr, bench or capture)
+	player.mortel = not (bench or capture) or args.has("--mortel")
 	player.global_position = Vector3(0, 0.05, -2.0)
 	if args.has("--propre"):
 		player.hide_hud()
@@ -74,7 +82,18 @@ func _ready() -> void:
 		donjon.environment = env
 		player.guide = donjon.bench_goal
 		player.on_hand = donjon.enigmes.on_hand
-		donjon.start_level(start_level)
+		player.pause_requested.connect(_on_pause)
+		menu = Menu.new()
+		menu.name = "Menu"
+		add_child(menu)
+		menu.setup(player, donjon.level_names())
+		menu.chosen.connect(_on_menu)
+		if args.has("--menu"):
+			_show_title()           # pour photographier le menu
+		elif start_level >= 0 or bench or capture:
+			_start(maxi(start_level, 0))
+		else:
+			_show_title()
 
 	if capture:
 		var t := Timer.new()
@@ -84,6 +103,55 @@ func _ready() -> void:
 		add_child(t)
 	if bench:
 		get_tree().create_timer(bench_s).timeout.connect(_end_bench)
+
+
+## Au lancement : le joueur flotte dans le noir devant le menu.
+func _show_title() -> void:
+	player.frozen = true
+	player.global_position = Vector3(0, -300, 0)
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(0.8, 0.15, 0.05)
+	glow.light_energy = 1.5
+	glow.omni_range = 6.0
+	glow.position = Vector3(0, -298.5, -1.5)
+	glow.name = "LueurMenu"
+	add_child(glow)
+	# En VR, on attend un peu que le casque donne la position de la tête.
+	await get_tree().create_timer(0.5 if vr else 0.05).timeout
+	menu.show_main()
+
+
+func _start(index: int) -> void:
+	get_tree().paused = false
+	menu.close()
+	var glow := get_node_or_null("LueurMenu")
+	if glow:
+		glow.queue_free()
+	_playing = true
+	donjon.start_level(index)
+
+
+func _on_pause() -> void:
+	if not _playing or menu.visible or player.dead:
+		return
+	get_tree().paused = true
+	menu.show_pause()
+
+
+func _on_menu(action: String, arg: int) -> void:
+	match action:
+		"continuer", "niveau":
+			_start(arg)
+		"nouvelle":
+			_start(0)
+		"reprendre":
+			menu.close()
+			get_tree().paused = false
+		"recommencer":
+			_start(donjon.level)
+		"quitter":
+			Sauvegarde.ecrire()
+			get_tree().quit()
 
 
 func _setup_xr() -> void:
@@ -146,7 +214,7 @@ func _register_pools() -> void:
 	Pool.register(&"blood_big", func() -> Node: return Gore.make_blood(90, 5.5), 6)
 	Pool.register(&"dust", func() -> Node: return Gore.make_dust(), 10)
 	Pool.register(&"stain", func() -> Node: return Gore.make_stain(), Gore.MAX_STAINS)
-	Pool.register(&"zombie", func() -> Node: return Zombie.create(), 24)
+	Pool.register(&"zombie", func() -> Node: return Zombie.create(), 32)
 	Pool.register(&"crachat", func() -> Node: return Crachat.make(), 8)
 
 

@@ -7,6 +7,12 @@ extends CharacterBody3D
 ## - Écran (pas de casque) : pour tester vite sur PC.
 ##   ZQSD/WASD + souris, clic gauche = tirer / frapper, F = lampe, F12 = capture,
 ##   1 / 2, A (clavier français) ou molette = changer d'arme.
+##   R = recharger, Échap = pause.
+## Recharger en VR : approcher la main gauche (la lampe) du pistolet.
+## Pause en VR : bouton menu de la manette gauche.
+
+signal died
+signal pause_requested
 
 const SPEED := 2.5
 const SNAP_DEG := 30.0
@@ -18,6 +24,14 @@ var bench := false
 var rail := false         # assis dans le wagon du grand huit : on ne marche pas
 var frozen := true        # immobile tant que le sol n'est pas construit
 var hp := 100
+var dead := false
+var mortel := true         # false en mode test : on ne meurt pas
+var in_menu := false       # un menu est ouvert : la gâchette ne tire pas
+var _hp_f := 100.0
+var _since_hurt := 0.0
+var _life: Label3D
+var _life_shown := -1
+var _reload_msg_t := 0.0
 var head: Node3D
 var gun: Gun
 var axe: Hache
@@ -111,6 +125,12 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 		_hud.rotation = Vector3(-1.2, 0, 0)
 		_left.add_child(_hud)
 		_right.button_pressed.connect(_on_right_button)
+		_left.button_pressed.connect(_on_left_button)
+		# En pause, les manettes et le casque continuent à suivre les mains
+		# et la tête (pour viser le menu) ; l'arme et la lampe, non.
+		_origin.process_mode = Node.PROCESS_MODE_ALWAYS
+		for n: Node in [gun, axe, flashlight]:
+			n.process_mode = Node.PROCESS_MODE_PAUSABLE
 	else:
 		var cam := Camera3D.new()
 		cam.near = 0.05
@@ -134,6 +154,26 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 	axe.set_active(false)
+	gun.on_empty = _on_gun_empty
+
+	# La vie : sur le dos de la main gauche en VR, en bas à gauche à l'écran.
+	_life = Label3D.new()
+	_life.font_size = 36
+	_life.outline_size = 8
+	_life.no_depth_test = true
+	_life.render_priority = 13
+	_life.outline_render_priority = 12
+	if vr:
+		_life.pixel_size = 0.0008
+		_life.position = Vector3(0, 0.045, 0.06)
+		_life.rotation = Vector3(-0.9, 0, 0)
+		_left.add_child(_life)
+	else:
+		_life.pixel_size = 0.00045
+		_life.position = Vector3(-0.2, -0.13, -0.3)
+		_life.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		head.add_child(_life)
+	_update_life()
 
 	# Voile rouge quand on est blessé.
 	_hurt_mat = StandardMaterial3D.new()
@@ -185,6 +225,18 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 	head.add_child(_msg)
 
 
+## Cache l'arme et la vie pendant les menus.
+func show_weapons(on: bool) -> void:
+	gun.visible = on and weapon == 0
+	axe.visible = on and weapon == 1
+	_life.visible = on
+
+
+## La manette droite (VR) : le menu vise avec.
+func right_hand() -> XRController3D:
+	return _right
+
+
 ## Cache la montre de mesure (fps, PV...) : pour les photos et vidéos.
 func hide_hud() -> void:
 	_hud.visible = false
@@ -210,7 +262,11 @@ func fade(to: float, seconds: float) -> void:
 
 
 func hurt(dmg: int) -> void:
-	hp -= dmg
+	if dead or in_menu:
+		return
+	_hp_f -= dmg
+	hp = int(ceil(_hp_f))
+	_since_hurt = 0.0
 	_hurt_t = 0.5
 	blood.splash(clampf(dmg / 20.0, 0.3, 1.0))
 	Sons.play(&"coup", head.global_position, 0.0, 0.05)
@@ -219,8 +275,53 @@ func hurt(dmg: int) -> void:
 		_left.trigger_haptic_pulse(&"haptic", 0.0, 0.8, 0.2, 0.0)
 		_right.trigger_haptic_pulse(&"haptic", 0.0, 0.8, 0.2, 0.0)
 	if hp <= 0:
-		print("[Joueur] Mort ! (prototype : on repart avec 100 PV)")
-		hp = 100
+		if not mortel:
+			print("[Joueur] Mort ! (mode test : on repart avec 100 PV)")
+			revive()
+			return
+		print("[Joueur] Mort !")
+		hp = 0
+		_hp_f = 0.0
+		dead = true
+		died.emit()
+	_update_life()
+
+
+## Repart en pleine forme (après la mort, ou au début d'un niveau).
+func revive() -> void:
+	dead = false
+	hp = 100
+	_hp_f = 100.0
+	_since_hurt = 99.0
+	gun.refill()
+	blood.clear()
+	_hurt_t = 0.0
+	_hurt.visible = false
+	_update_life()
+
+
+func _update_life() -> void:
+	if _life == null or hp == _life_shown:
+		return
+	_life_shown = hp
+	var bars := int(ceil(hp / 10.0))
+	_life.text = "VIE " + "|".repeat(bars) + ".".repeat(10 - bars)
+	_life.modulate = Color(1.0, 0.2, 0.15) if hp <= 30 else (Color(1.0, 0.8, 0.3) if hp <= 60 else Color(0.6, 1.0, 0.6))
+
+
+## Tir à vide : on rappelle comment recharger.
+func _on_gun_empty() -> void:
+	if bench:
+		gun.reload()
+		return
+	if _reload_msg_t <= 0.0:
+		_reload_msg_t = 6.0
+		message("Plus de balles !\nApproche ta main gauche du pistolet" if vr else "Plus de balles ! R pour recharger", 2.0)
+
+
+func _on_left_button(action: String) -> void:
+	if action == "menu_button":
+		pause_requested.emit()
 
 
 func _on_right_button(action: String) -> void:
@@ -252,6 +353,8 @@ func switch_weapon(w: int) -> void:
 
 
 func _shoot() -> void:
+	if in_menu or dead:
+		return
 	if weapon == 1:
 		# En VR, la hache frappe d'elle-même quand on fait le geste.
 		if not vr:
@@ -281,7 +384,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.is_pressed() and not event.is_echo():
 		var k := (event as InputEventKey).physical_keycode
 		if k == KEY_ESCAPE:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			pause_requested.emit()
+		elif k == KEY_R and weapon == 0:
+			gun.reload()
 		elif k == KEY_F:
 			flashlight.visible = not flashlight.visible
 		elif k == KEY_1:
@@ -299,11 +404,30 @@ func _process(delta: float) -> void:
 	if vr and on_hand.is_valid():
 		_poll_grip(_left)
 		_poll_grip(_right)
+	# La vie revient doucement après 6 s sans coup.
+	_since_hurt += delta
+	_reload_msg_t -= delta
+	if not dead and _hp_f < 100.0 and _since_hurt > 6.0:
+		_hp_f = minf(100.0, _hp_f + 4.0 * delta)
+		hp = int(ceil(_hp_f))
+		_update_life()
+	# Recharger en VR : la main gauche vient toucher le pistolet.
+	if vr and weapon == 0 and gun.ammo < Gun.MAG and not gun.reloading:
+		if _left.global_position.distance_to(gun.global_position) < 0.16:
+			if gun.reload():
+				_left.trigger_haptic_pulse(&"haptic", 0.0, 0.4, 0.08, 0.0)
+				_right.trigger_haptic_pulse(&"haptic", 0.0, 0.4, 0.08, 0.0)
 	if _hurt_t > 0.0:
 		_hurt_t -= delta
 		_hurt_mat.albedo_color.a = clampf(_hurt_t, 0.0, 0.5)
 		if _hurt_t <= 0.0:
 			_hurt.visible = false
+	elif hp <= 30 and not dead:
+		# Presque mort : le bord de la vue bat en rouge.
+		_hurt.visible = true
+		_hurt_mat.albedo_color.a = 0.12 + 0.1 * sin(Time.get_ticks_msec() * 0.008)
+	elif _hurt.visible:
+		_hurt.visible = false
 	if _msg_t > 0.0:
 		_msg_t -= delta
 		var a := clampf(_msg_t / 0.6, 0.0, 1.0)
@@ -463,3 +587,5 @@ func _bench_aim(delta: float) -> void:
 			_shoot()
 	else:
 		head.rotation = head.rotation.lerp(Vector3.ZERO, 4.0 * delta)
+		if gun.ammo < Gun.MAG / 2:
+			gun.reload()            # au calme : on recharge

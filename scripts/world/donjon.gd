@@ -166,6 +166,10 @@ func start_level(index: int) -> void:
 	_boss_state = {}
 	level = clampi(index, 0, _levels.size() - 1)
 	_lv = _levels[level]
+	Sauvegarde.niveau_commence(level)
+	if not player.died.is_connected(_on_player_died):
+		player.died.connect(_on_player_died)
+	player.revive()
 	_origin = Vector3(LEVEL_SPACING * level, 0, 0)
 	if _lv.get("rail", false):
 		_start_rail()
@@ -790,6 +794,31 @@ func _boss_alive() -> bool:
 	return false
 
 
+## Noms des niveaux (pour le menu).
+func level_names() -> Array:
+	var out := []
+	for lv: Dictionary in _levels:
+		out.append(String(lv["nom"]))
+	return out
+
+
+## Le joueur est mort : fondu au noir, puis on recommence le niveau.
+func _on_player_died() -> void:
+	if _busy:
+		return
+	_busy = true
+	player.frozen = true
+	Sauvegarde.morts += 1
+	print("[Donjon] Le joueur est mort, on recommence %s." % _lv.get("nom", ""))
+	player.message("Tu es mort...", 3.5)
+	await player.fade(1.0, 1.5)
+	await get_tree().create_timer(2.0).timeout
+	start_level(level)
+	_busy = false
+	player.message("On recommence...", 2.0)
+	await player.fade(0.0, 0.8)
+
+
 func _next_level() -> void:
 	_busy = true
 	player.frozen = true
@@ -1157,6 +1186,7 @@ func _spawn_enemies(zi: int, serial: int, data: Dictionary) -> void:
 
 
 func _on_zombie_killed(z: Zombie) -> void:
+	Sauvegarde.tues += 1
 	if z.get_meta("level", -1) != level:
 		return
 	var zi: int = z.get_meta("zone", -1)

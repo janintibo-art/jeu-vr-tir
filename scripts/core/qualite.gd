@@ -7,6 +7,7 @@ class_name Qualite
 ##   3 ultra    : par défaut sur PC (écran, ou casque branché par Link / Air Link)
 ##
 ## Option de lancement : --qualite=0 à 3 (ou basse / moyenne / haute / ultra).
+## Sinon, celle choisie dans le menu (sauvegardée, prise au lancement suivant).
 ##
 ## Sur le Quest, le GPU est celui d'un téléphone : on ajoute surtout ce qui
 ## rend la lumière crédible (ombres de la lampe torche et de la lampe la plus
@@ -24,6 +25,8 @@ static var pc_plus := false       # rendu Forward+ (PC) : effets d'écran dispon
 
 static func init() -> void:
 	niveau = 2 if OS.has_feature("android") else 3
+	if Sauvegarde.qualite >= 0:
+		niveau = clampi(Sauvegarde.qualite, 0, 3)      # choisie dans le menu
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--qualite="):
 			var v := a.trim_prefix("--qualite=").to_lower()

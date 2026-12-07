@@ -1,0 +1,42 @@
+﻿CHARNIER
+========
+
+Tu te réveilles dans une cellule, au fond des caves. Pour sortir, il faudra
+descendre encore plus bas.
+
+LES NIVEAUX
+  1. Les caves
+  2. Les catacombes
+  3. Le sanctuaire (boss : le Gardien)
+  4. Les ruines, dehors, la nuit
+  5. L'asile psychiatrique
+  6. Le laboratoire secret (boss : le Patient zéro)
+  7. Le grand huit de l'horreur : 3 minutes et demie à 86 km/h
+
+EN VR (casque branché)
+  Stick gauche ........ avancer
+  Stick droit ......... tourner
+  Gâchette droite ..... tirer
+  Main gauche contre le pistolet ... recharger (12 balles)
+  B ................... pistolet / hache (avec la hache, frappe pour de vrai)
+  A ................... allumer / éteindre la lampe
+  Poignée (grip) ...... prendre un objet (clé, pierre...) ou tirer un levier
+  Bouton menu (gauche)  pause
+
+SUR L'ÉCRAN
+  Z Q S D (ou W A S D) + souris ... se déplacer et viser
+  Clic gauche ......... tirer / frapper
+  R ................... recharger
+  1 / 2, A ou molette . pistolet / hache
+  F ................... lampe
+  E ................... prendre / utiliser
+  Échap ............... pause
+  F12 ................. photo
+
+À SAVOIR
+  - Ta vie revient doucement si tu ne prends plus de coups.
+  - Si tu meurs, tu recommences au début du niveau.
+  - La partie est sauvegardée au début de chaque niveau : « Continuer » dans
+    le menu.
+  - Le grand huit secoue fort : si tu as mal au cœur, fais une pause.
+  - Qualité graphique : dans le menu (prise en compte au prochain lancement).

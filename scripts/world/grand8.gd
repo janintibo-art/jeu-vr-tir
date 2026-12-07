@@ -181,6 +181,12 @@ func setup(d: Donjon, p: Player, is_vr: bool, is_bench: bool) -> void:
 		_build_chunk(int(_s / CHUNK) + i - 1 if _s > CHUNK else i)
 	player.message("Accroche-toi...", 2.5)
 	await get_tree().create_timer(2.5).timeout
+	# On attend que les monstres soient prêts dans la réserve (sinon ils
+	# seraient fabriqués en pleine course : à-coups).
+	var wait := 0.0
+	while is_inside_tree() and Pool.free_count(&"zombie") < MAX_ZOMBIES and wait < 6.0:
+		await get_tree().process_frame
+		wait += get_process_delta_time()
 	if not is_inside_tree() or fige:
 		return
 	_started = true
@@ -448,6 +454,7 @@ func _finish() -> void:
 
 func _on_kill(_z: Zombie) -> void:
 	kills += 1
+	Sauvegarde.tues += 1
 
 
 # =====================================================================
@@ -656,8 +663,8 @@ func _decorate(root: Node3D, surf: Dictionary, tn: String, i: int, p: Vector3, r
 		root.add_child(lamp)
 		var light := OmniLight3D.new()
 		light.light_color = th["lumiere"]
-		light.light_energy = 1.6
-		light.omni_range = 11.0
+		light.light_energy = 2.6
+		light.omni_range = 14.0
 		light.omni_attenuation = 1.4
 		light.position = lp - root.position
 		root.add_child(light)
@@ -840,7 +847,7 @@ func _update_theme(delta: float) -> void:
 	env.background_color = env.background_color.lerp(fog if (dehors or tn == "gouffre") else Color(0.005, 0.004, 0.004), k)
 	env.fog_density = lerpf(env.fog_density, 0.045 if dehors else (0.009 if tn == "gouffre" else (0.09 if grotte else 0.06)), k)
 	env.ambient_light_color = env.ambient_light_color.lerp((th["lumiere"] as Color) * 0.5, k)
-	env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.35 if dehors else (0.06 if grotte else 0.2), k)
+	env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.5 if dehors else (0.08 if grotte else 0.32), k)
 
 
 # =====================================================================
@@ -965,9 +972,9 @@ func _build_wagon() -> void:
 	var spot := SpotLight3D.new()
 	spot.position = Vector3(0, 1.0, -1.0)
 	spot.light_color = Color(1.0, 0.9, 0.7)
-	spot.light_energy = 2.5
-	spot.spot_range = 26.0
-	spot.spot_angle = 30.0
+	spot.light_energy = 5.0
+	spot.spot_range = 45.0
+	spot.spot_angle = 34.0
 	spot.shadow_enabled = Qualite.flashlight_shadow()
 	_wagon_body.add_child(spot)
 

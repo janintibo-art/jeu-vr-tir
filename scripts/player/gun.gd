@@ -6,6 +6,8 @@ extends Node3D
 const RANGE := 60.0
 const FIRE_DELAY := 0.12
 const MASK := 1 | 4  # monde + ennemis
+const MAG := 12      # balles par chargeur
+const RELOAD_TIME := 1.1
 
 var shooter: CollisionObject3D
 var muzzle: Marker3D
@@ -14,6 +16,13 @@ var _light: OmniLight3D
 var _flash_t := 0.0
 var _cooldown := 0.0
 var _model: Node3D
+var ammo := MAG
+var reloading := false
+var _reload_t := 0.0
+var _count: Label3D
+var _shown := -1
+## Appelé quand on tire à vide (pour afficher l'aide au rechargement).
+var on_empty := Callable()
 
 
 func _ready() -> void:
@@ -26,6 +35,16 @@ func _ready() -> void:
 	_part(Vector3(0.008, 0.008, 0.008), Vector3(0, 0.05, -0.24), 0.0, Kit.mat_sight)
 	_part(Vector3(0.008, 0.008, 0.008), Vector3(-0.012, 0.05, 0.08), 0.0, Kit.mat_sight)
 	_part(Vector3(0.008, 0.008, 0.008), Vector3(0.012, 0.05, 0.08), 0.0, Kit.mat_sight)
+
+	# Compteur de balles à l'arrière, au-dessus de la crosse (face au tireur).
+	_count = Label3D.new()
+	_count.font_size = 32
+	_count.pixel_size = 0.0005
+	_count.outline_size = 4
+	_count.modulate = Color(0.55, 1.0, 0.6)
+	_count.position = Vector3(0, 0.075, 0.1)
+	_model.add_child(_count)
+	_update_count()
 
 	muzzle = Marker3D.new()
 	muzzle.position = Vector3(0, 0.025, -0.26)
@@ -67,16 +86,63 @@ func _process(delta: float) -> void:
 		if _flash_t <= 0.0:
 			_flash.visible = false
 			_light.visible = false
-	# Le recul revient doucement.
-	_model.rotation.x = lerpf(_model.rotation.x, 0.0, 12.0 * delta)
-	_model.position.z = lerpf(_model.position.z, 0.0, 12.0 * delta)
+	if reloading:
+		# Rechargement : l'arme bascule sur le côté puis revient.
+		_reload_t -= delta
+		var k := sin(clampf(1.0 - _reload_t / RELOAD_TIME, 0.0, 1.0) * PI)
+		_model.rotation.z = k * 0.9
+		_model.rotation.x = -k * 0.3
+		if _reload_t <= 0.0:
+			reloading = false
+			ammo = MAG
+			_model.rotation.z = 0.0
+			Sons.play(&"ricochet", global_position, -10.0, 0.2)
+	else:
+		# Le recul revient doucement.
+		_model.rotation.x = lerpf(_model.rotation.x, 0.0, 12.0 * delta)
+		_model.position.z = lerpf(_model.position.z, 0.0, 12.0 * delta)
+	_update_count()
+
+
+func _update_count() -> void:
+	var v := -2 if reloading else ammo
+	if v == _shown:
+		return
+	_shown = v
+	_count.text = "..." if reloading else str(ammo)
+	_count.modulate = Color(1.0, 0.25, 0.15) if ammo <= 3 and not reloading else Color(0.55, 1.0, 0.6)
+
+
+## Recharge (si le chargeur n'est pas plein). Renvoie true si ça commence.
+func reload() -> bool:
+	if reloading or ammo >= MAG:
+		return false
+	reloading = true
+	_reload_t = RELOAD_TIME
+	Sons.play(&"ricochet", global_position, -14.0, 0.35)
+	return true
+
+
+## Chargeur plein, tout de suite (nouveau niveau, après la mort).
+func refill() -> void:
+	reloading = false
+	ammo = MAG
+	_model.rotation = Vector3.ZERO
 
 
 ## Tire. Renvoie true si le coup est parti.
 func fire() -> bool:
-	if _cooldown > 0.0:
+	if _cooldown > 0.0 or reloading:
 		return false
 	_cooldown = FIRE_DELAY
+	if ammo <= 0:
+		# À vide : juste un clic.
+		Sons.play(&"ricochet", muzzle.global_position, -20.0, 0.4)
+		_model.rotation.x = 0.05
+		if on_empty.is_valid():
+			on_empty.call()
+		return false
+	ammo -= 1
 	_flash.visible = true
 	_light.visible = true
 	_flash.rotation.z = randf() * TAU
