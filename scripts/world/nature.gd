@@ -10,10 +10,12 @@ class_name Nature
 static var _inited := false
 
 static var mat_grass_floor: StandardMaterial3D
-static var mat_leaves: StandardMaterial3D
+static var mat_leaves: ShaderMaterial
 static var mat_bark: StandardMaterial3D
-static var mat_grass: StandardMaterial3D
+static var mat_grass: ShaderMaterial
 static var mat_ivy: StandardMaterial3D
+static var mat_dirt: StandardMaterial3D
+static var mat_path: StandardMaterial3D
 
 static var mesh_trunk: CylinderMesh
 static var mesh_crown: ArrayMesh
@@ -22,6 +24,47 @@ static var mesh_grass: ArrayMesh
 static var mesh_ivy: QuadMesh
 static var mesh_column: CylinderMesh
 static var mesh_block: BoxMesh
+static var mesh_cross: ArrayMesh
+static var mesh_mound: ArrayMesh
+static var mesh_dirt: QuadMesh
+
+# Le vent : le haut des brins et du feuillage se balance. Tout se passe dans
+# le shader des sommets (GPU), le CPU ne fait rien. Chaque touffe / arbre a
+# son propre rythme selon sa place dans le monde.
+const GRASS_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform float strength = 0.10;
+void vertex() {
+	vec3 wp = MODEL_MATRIX[3].xyz;
+	float w = VERTEX.y * VERTEX.y * 4.0;
+	float s = sin(TIME * 1.7 + wp.x * 0.35 + wp.z * 0.27) + 0.4 * sin(TIME * 3.3 + wp.z * 0.9 + wp.x * 0.4);
+	VERTEX.x += s * strength * w;
+	VERTEX.z += s * strength * 0.5 * w;
+}
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 1.0;
+}
+"""
+
+const LEAVES_SHADER := """
+shader_type spatial;
+uniform vec3 tint : source_color = vec3(0.16, 0.26, 0.08);
+uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform float strength = 0.05;
+void vertex() {
+	vec3 wp = MODEL_MATRIX[3].xyz;
+	float w = VERTEX.y + 1.0;
+	float s = sin(TIME * 1.1 + wp.x * 0.2 + wp.z * 0.15) + 0.5 * sin(TIME * 2.3 + VERTEX.x * 3.0 + wp.z);
+	VERTEX.x += s * strength * w;
+	VERTEX.z += s * strength * 0.6 * w;
+}
+void fragment() {
+	ALBEDO = tint * texture(tex, UV * 2.0).rgb;
+	ROUGHNESS = 1.0;
+}
+"""
 
 
 static func init() -> void:
@@ -67,20 +110,34 @@ static func init() -> void:
 	leaf_tex.height = 128
 	leaf_tex.seamless = true
 	leaf_tex.noise = leaf_noise
-	mat_leaves = StandardMaterial3D.new()
-	mat_leaves.albedo_color = Color(0.16, 0.26, 0.08)
-	mat_leaves.albedo_texture = leaf_tex
-	mat_leaves.roughness = 1.0
+	var leaves_shader := Shader.new()
+	leaves_shader.code = LEAVES_SHADER
+	mat_leaves = ShaderMaterial.new()
+	mat_leaves.shader = leaves_shader
+	mat_leaves.set_shader_parameter("tex", leaf_tex)
 
 	mat_bark = StandardMaterial3D.new()
 	mat_bark.albedo_color = Color(0.17, 0.13, 0.1)
 	mat_bark.albedo_texture = Kit.mat_skin.albedo_texture
 	mat_bark.roughness = 1.0
 
-	mat_grass = StandardMaterial3D.new()
-	mat_grass.vertex_color_use_as_albedo = true
-	mat_grass.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat_grass.roughness = 1.0
+	var grass_shader := Shader.new()
+	grass_shader.code = GRASS_SHADER
+	mat_grass = ShaderMaterial.new()
+	mat_grass.shader = grass_shader
+
+	mat_dirt = StandardMaterial3D.new()
+	mat_dirt.albedo_color = Color(0.22, 0.16, 0.1)
+	mat_dirt.albedo_texture = Kit.mat_skin.albedo_texture
+	mat_dirt.roughness = 1.0
+
+	# Taches de terre du chemin : même dessin que les flaques, en brun.
+	mat_path = StandardMaterial3D.new()
+	mat_path.albedo_color = Color(0.16, 0.12, 0.08)
+	mat_path.albedo_texture = Kit._splat_tex(128, 9)
+	mat_path.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat_path.alpha_scissor_threshold = 0.5
+	mat_path.roughness = 1.0
 
 	mat_ivy = StandardMaterial3D.new()
 	mat_ivy.albedo_texture = _ivy_tex(128, 5)
@@ -114,6 +171,24 @@ static func init() -> void:
 
 	mesh_block = BoxMesh.new()
 	mesh_block.size = Vector3.ONE
+
+	# Croix de tombe : deux poutres fusionnées en un seul maillage.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var post := BoxMesh.new()
+	post.size = Vector3(0.12, 1.15, 0.12)
+	var arm := BoxMesh.new()
+	arm.size = Vector3(0.6, 0.12, 0.12)
+	st.append_from(post, 0, Transform3D(Basis(), Vector3(0, 0.5, 0)))
+	st.append_from(arm, 0, Transform3D(Basis(), Vector3(0, 0.78, 0)))
+	mesh_cross = st.commit()
+
+	mesh_mound = _blob(1.0, 8, 4, 31, 0.15, mat_dirt)
+
+	mesh_dirt = QuadMesh.new()
+	mesh_dirt.size = Vector2(1.0, 1.0)
+	mesh_dirt.orientation = PlaneMesh.FACE_Y
+	mesh_dirt.material = mat_path
 
 
 ## Une boule bosselée (feuillage, buisson) : une sphère dont on pousse les

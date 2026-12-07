@@ -224,7 +224,7 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
    lent et résistant, cracheur à distance, faux cadavre qui se relève.
    Vrais modèles 3D animés, avec des versions simplifiées (LOD) au loin.
 8. ✱ **Boss final** (v11 : le Gardien) : arène dédiée, plusieurs phases, points faibles à viser.
-8b. ✱ **Dehors après le boss** (v12 : niveau 4, les ruines et la verdure).
+8b. ✱ **Dehors après le boss** (v12-v13 : niveau 4, ruines, cimetière, village, tour).
 9. ⬜ Sons (grognements, tirs, ambiance), munitions et rechargement à deux
    mains, menu, sauvegarde entre les niveaux.
 10. ⬜ Optimisation finale Quest 3 et `.apk` / `.exe` de sortie.
@@ -354,6 +354,21 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Champs de niveau nouveaux : `dehors`, `ciel`, `brume`, `fin` (message en
   sortant). Testé dans le cloud : niveau 3 → boss → ruines → retour au
   niveau 1 sans erreur ; photos vérifiées.
+
+### 2026-12-07 — Le dehors s'agrandit (v13)
+- Après la chapelle (qu'il faut nettoyer), le niveau 4 continue : chemin
+  creux, **cimetière** (rangées de stèles et de croix penchées, tertres de
+  terre ; beaucoup de faux cadavres qui sortent quand on passe), **village
+  abandonné** (maisons sans toit, murs cassés, une porte chacune), puis la
+  **tour en ruine** (murs de 9 m) où se trouve la dernière sortie.
+- La porte de la tour est fermée à clé : la clé est sur une tombe du cimetière.
+- **Vent** : l'herbe et le feuillage se balancent. Calcul fait par le GPU dans
+  le shader des sommets ; le CPU ne fait rien de plus.
+- **Chemin de terre** piétiné entre les portes (moins d'herbe, taches brunes).
+- Nouvelles décos de zone : `"tombes"`, `"maisons"`. Les objets en plus (croix,
+  tertres) passent par `data["extra"]` (un MultiMesh chacun).
+- Testé dans le cloud : tout le niveau 4 traversé par le mode test (levier,
+  clé, tour), sans erreur.
 
 ## Points d'attention
 

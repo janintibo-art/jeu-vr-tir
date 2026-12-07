@@ -186,6 +186,14 @@ static func niveaux() -> Array:
 				"D": {"nom": "Allée des tombes", "r": [-3, -64, 3, -50], "h": 3.6, "style": "ruines", "deco": "blocs", "zombies": 2},
 				"E": {"nom": "Chapelle sans toit", "r": [-14, -90, 14, -64], "h": 5.0, "style": "ruines", "deco": "blocs", "zombies": 7,
 					"monstres": {"colosse": 0.35, "cracheur": 0.25, "zombie": 0.4}},
+				"F": {"nom": "Chemin creux", "r": [14, -81, 26, -75], "h": 3.4, "style": "ruines", "deco": "", "zombies": 1},
+				# Les tombes cachent des faux cadavres : ils sortent quand on passe.
+				"G": {"nom": "Cimetière", "r": [26, -96, 50, -64], "h": 3.2, "style": "ruines", "deco": "tombes", "zombies": 9,
+					"monstres": {"cadavre": 0.55, "zombie": 0.3, "cracheur": 0.15}},
+				"H": {"nom": "Village abandonné", "r": [22, -132, 54, -96], "h": 4.0, "style": "ruines", "deco": "maisons", "zombies": 9,
+					"monstres": {"zombie": 0.45, "cracheur": 0.25, "colosse": 0.15, "cadavre": 0.15}},
+				"I": {"nom": "Tour en ruine", "r": [32, -148, 48, -132], "h": 9.0, "style": "ruines", "deco": "blocs", "zombies": 5,
+					"monstres": {"colosse": 0.5, "cracheur": 0.3, "zombie": 0.2}},
 			},
 			"portes": [
 				["A", "B", 0, -8],
@@ -193,13 +201,20 @@ static func niveaux() -> Array:
 				["C", "D", 0, -50, {"verrous": ["lev3"],
 					"indice": "Le portail est bloqué.\nUn levier, quelque part dans le cloître..."}],
 				["D", "E", 0, -64],
+				["E", "F", 14, -78, {"vider": ["E"]}],
+				["F", "G", 26, -78],
+				["G", "H", 38, -96],
+				["H", "I", 40, -132, {"verrous": ["cle3"],
+					"indice": "La porte de la tour est fermée à clé.\nQuelqu'un l'a perdue au cimetière..."}],
 			],
-			# La dernière sortie : quand la chapelle est nettoyée.
-			"sortie": {"zone": "E", "x": 0, "z": -86, "vider": ["E"]},
+			# La dernière sortie, en haut de la tour : quand la tour est nettoyée.
+			"sortie": {"zone": "I", "x": 40, "z": -144, "vider": ["I"]},
 			"fin": "Tu as quitté le donjon.\nTu as survécu !",
 			"enigmes": [
 				{"type": "levier", "id": "lev3", "zone": "C", "x": 10, "z": -44,
 					"message": "Le portail grince au bout du cloître..."},
+				{"type": "cle", "id": "cle3", "zone": "G", "x": 46, "z": -70,
+					"message": "Une vieille clé, sur une tombe fraîchement ouverte."},
 			],
 		},
 	]

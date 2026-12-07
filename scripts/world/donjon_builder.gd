@@ -34,6 +34,7 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 	var keep: Array = inp["keep"]
 	var boxes: Array = []
 	var ruines := style == "ruines"     # dehors : pas de plafond, murs cassés
+	data["extra"] = []                  # MultiMesh en plus : [nom, tableau, nombre]
 
 	# ---------- Sol, plafond, murs ----------
 	var sol := _new_surf()
@@ -174,6 +175,10 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 			deco.append(Transform3D(b, p + Vector3(0, size.y * 0.45, 0)))
 			boxes.append([p + Vector3(0, size.y * 0.45, 0), size])
 			obstacles.append(p)
+	elif kind == "tombes":
+		_graves(data, deco, rng, x0, z0, x1, z1, keep, obstacles, boxes)
+	elif kind == "maisons":
+		_houses(deco, rng, x0, z0, x1, z1, keep, obstacles, boxes)
 	elif kind == "chaines":
 		# Chaînes qui pendent du plafond (pas de collision : on passe au travers).
 		for i in int(clampf(area / 10.0, 6.0, 40.0)):
@@ -342,12 +347,30 @@ static func _nature(data: Dictionary, rng: RandomNumberGenerator, x0: float, z0:
 	var grass: Array[Transform3D] = []
 	for i in int(clampf(area * 0.7, 60.0, 450.0)):
 		var p := Vector3(rng.randf_range(x0 + 0.6, x1 - 0.6), 0, rng.randf_range(z0 + 0.6, z1 - 0.6))
-		if _near_any(p, obstacles, 0.45):
-			continue
+		if _near_any(p, obstacles, 0.45) or (_near_path(p, keep, 0.5) and rng.randf() < 0.85):
+			continue                      # le chemin est piétiné : presque pas d'herbe
 		var k := rng.randf_range(0.6, 1.4)
 		grass.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(k, k * rng.randf_range(0.8, 1.3), k)), p))
 	data["grass"] = _pack(grass)
 	data["grass_count"] = grass.size()
+
+	# Chemin de terre entre les portes (et vers la sortie).
+	var dirt: Array[Transform3D] = []
+	for i in keep.size():
+		for j in range(i + 1, keep.size()):
+			var a: Vector3 = keep[i]
+			var b: Vector3 = keep[j]
+			var steps := int(a.distance_to(b) / 1.3)
+			for st in steps:
+				var p := a.lerp(b, (float(st) + 0.5) / steps)
+				p += Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3))
+				if p.x < x0 + 0.6 or p.x > x1 - 0.6 or p.z < z0 + 0.6 or p.z > z1 - 0.6:
+					continue
+				var k := rng.randf_range(1.2, 1.9)
+				p.y = 0.008 + 0.001 * (st % 4)
+				dirt.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(k, 1, k * rng.randf_range(0.7, 1.2))), p))
+	data["dirt"] = _pack(dirt)
+	data["dirt_count"] = dirt.size()
 
 	# Lierre sur les murs (pas devant une porte).
 	var ivy: Array[Transform3D] = []
@@ -368,6 +391,108 @@ static func _nature(data: Dictionary, rng: RandomNumberGenerator, x0: float, z0:
 		ivy.append(Transform3D(b, p))
 	data["ivy"] = _pack(ivy)
 	data["ivy_count"] = ivy.size()
+
+
+## Cimetière : rangées de tombes (stèle, parfois une croix, un tertre de
+## terre), penchées au hasard. Les stèles vont dans "deco", croix et tertres
+## dans "extra" (un MultiMesh chacun).
+static func _graves(data: Dictionary, deco: Array[Transform3D], rng: RandomNumberGenerator, x0: float, z0: float,
+		x1: float, z1: float, keep: Array, obstacles: Array[Vector3], boxes: Array) -> void:
+	var crosses: Array[Transform3D] = []
+	var mounds: Array[Transform3D] = []
+	var z := z0 + 2.5
+	while z < z1 - 2.0:
+		var x := x0 + 2.0 + rng.randf_range(0.0, 1.0)
+		while x < x1 - 1.5:
+			var p := Vector3(x + rng.randf_range(-0.3, 0.3), 0, z + rng.randf_range(-0.3, 0.3))
+			x += rng.randf_range(2.0, 3.2)
+			if _near_path(p, keep, 1.6) or _near_any(p, obstacles, 1.4) or rng.randf() < 0.15:
+				continue
+			var lean := Basis.from_euler(Vector3(rng.randf_range(-0.25, 0.25), rng.randf_range(-0.2, 0.2), rng.randf_range(-0.15, 0.15)))
+			# La stèle regarde vers +z, le tertre de terre est couché devant elle.
+			mounds.append(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.1, 0.1)).scaled(Vector3(0.7, 0.2, 1.4)), p + Vector3(0, 0.03, 1.0)))
+			if rng.randf() < 0.35:
+				crosses.append(Transform3D(lean, p))
+			else:
+				var hh := rng.randf_range(0.7, 1.2)
+				deco.append(Transform3D(lean.scaled(Vector3(0.7, hh, 0.16)), p + Vector3(0, hh * 0.45, 0)))
+			boxes.append([p + Vector3(0, 0.5, 0), Vector3(0.7, 1.0, 0.25)])
+			obstacles.append(p)
+		z += rng.randf_range(3.6, 4.4)
+	(data["extra"] as Array).append(["croix", _pack(crosses), crosses.size()])
+	(data["extra"] as Array).append(["tertre", _pack(mounds), mounds.size()])
+
+
+## Village : quelques maisons sans toit (4 murs cassés, une porte, parfois
+## une fenêtre), loin du chemin. Les murs sont des blocs dans "deco".
+static func _houses(deco: Array[Transform3D], rng: RandomNumberGenerator, x0: float, z0: float, x1: float, z1: float,
+		keep: Array, obstacles: Array[Vector3], boxes: Array) -> void:
+	var placed: Array[Rect2] = []
+	var tries := 0
+	while placed.size() < 6 and tries < 80:
+		tries += 1
+		var w := rng.randf_range(4.0, 6.0)
+		var d := rng.randf_range(3.5, 5.0)
+		var rect := Rect2(rng.randf_range(x0 + 1.2, x1 - 1.2 - w), rng.randf_range(z0 + 1.2, z1 - 1.2 - d), w, d)
+		var ok := true
+		for other in placed:
+			if other.grow(1.8).intersects(rect):
+				ok = false
+		# Aucun bout du mur près du chemin.
+		var samples: Array[Vector3] = []
+		var t := 0.0
+		var per := 2.0 * (w + d)
+		while t < per:
+			var q := Vector2()
+			if t < w: q = rect.position + Vector2(t, 0)
+			elif t < w + d: q = rect.position + Vector2(w, t - w)
+			elif t < 2.0 * w + d: q = rect.position + Vector2(w - (t - w - d), d)
+			else: q = rect.position + Vector2(0, d - (t - 2.0 * w - d))
+			samples.append(Vector3(q.x, 0, q.y))
+			t += 0.8
+		for sp in samples:
+			if _near_path(sp, keep, 2.2) or _near_any(sp, obstacles, 1.0):
+				ok = false
+				break
+		if not ok:
+			continue
+		placed.append(rect)
+		obstacles.append_array(samples)
+		# 4 murs ; la porte est sur un côté au hasard.
+		var door_side := rng.randi_range(0, 3)
+		var wt := 0.35
+		var segs := [
+			[rect.position, rect.position + Vector2(w, 0)],
+			[rect.position + Vector2(w, 0), rect.end],
+			[rect.end, rect.position + Vector2(0, d)],
+			[rect.position + Vector2(0, d), rect.position],
+		]
+		for si in 4:
+			var a: Vector2 = segs[si][0]
+			var b: Vector2 = segs[si][1]
+			var length := a.distance_to(b)
+			var dir := (b - a) / length
+			var gap_at := length * 0.5 if si == door_side else -10.0
+			var u := 0.0
+			while u < length - 0.01:
+				var e := minf(length, u + rng.randf_range(0.8, 1.8))
+				if length - e < 0.4:
+					e = length
+				# Pas de mur devant la porte (1,2 m de large).
+				if e > gap_at - 0.6 and u < gap_at + 0.6:
+					if u < gap_at - 0.6:
+						e = gap_at - 0.6
+					else:
+						u = gap_at + 0.6
+						continue
+				var top := rng.randf_range(1.2, 3.6) if rng.randf() < 0.8 else rng.randf_range(0.4, 1.0)
+				var mid := a + dir * (u + e) * 0.5
+				var along := e - u
+				var size := Vector3(along if absf(dir.x) > 0.5 else wt, top, wt if absf(dir.x) > 0.5 else along)
+				var c := Vector3(mid.x, top * 0.5, mid.y)
+				deco.append(Transform3D(Basis.from_scale(size), c))
+				boxes.append([c, size])
+				u = e
 
 
 ## Un côté de mur en ruine, de "a" à "b" : des morceaux de 0,7 à 2 m, chacun

@@ -882,10 +882,16 @@ func _build_objects(zi: int, serial: int, data: Dictionary) -> void:
 		"caisses": deco_mesh = _mesh_crate
 		"cercueils": deco_mesh = _mesh_coffin
 		"chaines": deco_mesh = _mesh_chain
-		"blocs": deco_mesh = Nature.mesh_block
+		"blocs", "tombes", "maisons": deco_mesh = Nature.mesh_block
 	if deco_mesh:
-		var deco_mat: Material = _mats["pilier"] if data["deco_kind"] == "blocs" else null
-		_multimesh(root, deco_mesh, data["deco"], data["deco_count"], 35.0, deco_mat)
+		var stone_deco: bool = ["blocs", "tombes", "maisons"].has(data["deco_kind"])
+		var deco_mat: Material = _mats["pilier"] if stone_deco else null
+		_multimesh(root, deco_mesh, data["deco"], data["deco_count"], 60.0 if stone_deco else 35.0, deco_mat)
+	# Objets en plus (croix et tertres du cimetière...).
+	for ex: Array in data["extra"]:
+		match String(ex[0]):
+			"croix": _multimesh(root, Nature.mesh_cross, ex[1], ex[2], 50.0, _mats["pilier"])
+			"tertre": _multimesh(root, Nature.mesh_mound, ex[1], ex[2], 40.0, null)
 
 
 ## Dehors : arbres, buissons, herbe et lierre. Seuls les arbres font de
@@ -899,6 +905,7 @@ func _build_nature(zi: int, serial: int, data: Dictionary) -> void:
 	_build_scatter(zi, serial, Nature.mesh_bush, data["bushes"], data["bushes_count"], 40.0)
 	_build_scatter(zi, serial, Nature.mesh_grass, data["grass"], data["grass_count"], 18.0)
 	_build_scatter(zi, serial, Nature.mesh_ivy, data["ivy"], data["ivy_count"], 30.0)
+	_build_scatter(zi, serial, Nature.mesh_dirt, data["dirt"], data["dirt_count"], 30.0)
 
 
 func _multimesh(root: Node3D, mesh: Mesh, buffer: PackedFloat32Array, count: int, view: float, mat: Material) -> void:
