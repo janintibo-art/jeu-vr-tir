@@ -19,9 +19,14 @@ class_name DonjonPlan
 ## Champs d'un niveau :
 ##   sortie   {"zone", "x", "z", "vider": [zones à nettoyer avant de pouvoir sortir]}
 ##   portes   [A, B, x, z] ou [A, B, x, z, [zones à nettoyer pour l'ouvrir]]
-##
-## Plus tard (étape 6) : leviers, clés et symboles s'ajouteront ici comme
-## conditions d'ouverture des portes, à côté de "vider".
+##            ou [A, B, x, z, {"vider": [...], "verrous": [énigmes], "indice": "..."}]
+##   enigmes  liste d'énigmes (voir enigmes.gd) :
+##            {"type": "levier",   "id", "zone", "x", "z"}          posé sur le mur le plus proche
+##            {"type": "cle",      "id", "zone", "x", "z"}          objet à prendre en main
+##            {"type": "pierre",   "id", "zone", "x", "z"}          objet lourd à porter
+##            {"type": "plaque",   "id", "zone", "x", "z", "pierre"} dalle à enfoncer
+##            {"type": "symboles", "id", "zone", "x", "z", "code", "depart"} 3 signes à aligner
+##            {"type": "fresque",  "id", "zone", "x", "z", "de", "texte"} la solution, peinte
 
 const DOOR_W := 1.8      # largeur d'une porte
 const DOOR_H := 2.6      # hauteur d'une porte
@@ -48,13 +53,22 @@ static func niveaux() -> Array:
 			"portes": [
 				["A", "B", 0, -6],
 				["B", "C", 0, -18],
-				["C", "D", 8, -25],
+				["C", "D", 8, -25, {"verrous": ["lev1", "lev2"],
+					"indice": "La grille est bloquée.\nDeux leviers doivent être baissés."}],
 				["C", "E", -8, -28],
 				["D", "F", 22, -25],
-				["F", "G", 28, -30],
+				["F", "G", 28, -30, {"verrous": ["cle1"],
+					"indice": "Fermée à clé.\nLes morts gardent peut-être la clé..."}],
 				["G", "H", 28, -42],
 			],
 			"sortie": {"zone": "H", "x": 28, "z": -49, "vider": ["H"]},
+			"enigmes": [
+				{"type": "levier", "id": "lev1", "zone": "C", "x": 4, "z": -32},
+				{"type": "levier", "id": "lev2", "zone": "E", "x": -16, "z": -28,
+					"message": "Un second mécanisme grince au loin..."},
+				{"type": "cle", "id": "cle1", "zone": "F", "x": 32.5, "z": -19.5,
+					"message": "Une clé rouillée, collée par le sang."},
+			],
 		},
 		{
 			"nom": "Niveau 2 : les catacombes",
@@ -88,10 +102,17 @@ static func niveaux() -> Array:
 				["H", "J", -23, -52],
 				["I", "J", 23, -52],
 				# La porte de l'escalier reste fermée tant que la nef n'est pas nettoyée.
-				["J", "K", 0, -66, ["J"]],
+				["J", "K", 0, -66, {"vider": ["J"], "verrous": ["pl1", "pl2"],
+					"indice": "La porte ne bouge pas.\nDeux dalles, dans les cryptes, attendent un poids."}],
 				["K", "L", 0, -78],
 			],
 			"sortie": {"zone": "L", "x": 0, "z": -83, "vider": ["L"]},
+			"enigmes": [
+				{"type": "pierre", "id": "p1", "zone": "C", "x": -5, "z": -28.5},
+				{"type": "pierre", "id": "p2", "zone": "C", "x": 5, "z": -28.5},
+				{"type": "plaque", "id": "pl1", "zone": "F", "x": -25, "z": -32, "pierre": "p1"},
+				{"type": "plaque", "id": "pl2", "zone": "G", "x": 25, "z": -32, "pierre": "p2"},
+			],
 		},
 		{
 			"nom": "Niveau 3 : le sanctuaire",
@@ -115,13 +136,23 @@ static func niveaux() -> Array:
 				["B", "C", 0, -14],
 				["C", "D", 0, -28],
 				["D", "E", 0, -40],
-				["E", "F", -10, -46],
+				["E", "F", -10, -46, {"verrous": ["sym1"],
+					"indice": "Trois signes gravés gardent ce passage.\nLa chapelle en connaît l'ordre."}],
 				["F", "G", -22, -46],
 				# L'antichambre doit être vide pour entrer dans l'arène.
-				["G", "H", -26, -60, ["G"]],
+				["G", "H", -26, -60, {"vider": ["G"], "verrous": ["cle2"],
+					"indice": "Fermée à clé. Elle doit être dans cette salle."}],
 				["H", "I", -26, -72],
 			],
 			# Le boss viendra ici (étape 8). Pour l'instant : vider l'arène.
 			"sortie": {"zone": "I", "x": -26, "z": -96, "vider": ["I"]},
+			"enigmes": [
+				{"type": "fresque", "id": "fr1", "zone": "C", "x": -6, "z": -21, "de": "sym1",
+					"texte": "dans cet ordre, les morts te laisseront passer"},
+				{"type": "symboles", "id": "sym1", "zone": "E", "x": -4, "z": -52,
+					"code": [1, 3, 2], "depart": [0, 0, 0]},
+				{"type": "cle", "id": "cle2", "zone": "G", "x": -29, "z": -39.5,
+					"message": "Une clé noire, froide comme la mort."},
+			],
 		},
 	]

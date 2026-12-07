@@ -56,6 +56,7 @@ var _busy := false           # changement de niveau en cours
 var _waiting_start := false
 var _locked_msg_t := 0.0
 var _log_t := 0.0
+var enigmes: Enigmes
 var _check_t := 0.0
 
 # Ressources partagées par toutes les salles.
@@ -75,6 +76,10 @@ static var _mesh_pillar: BoxMesh
 func _ready() -> void:
 	Kit.init()
 	_init_shared()
+	enigmes = Enigmes.new()
+	enigmes.name = "Enigmes"
+	enigmes.donjon = self
+	add_child(enigmes)
 	Zombie.guide = self
 	Zombie.on_killed = _on_zombie_killed
 
@@ -177,10 +182,16 @@ func _load_level() -> void:
 		var b: int = ids[p[1]]
 		var pos := Vector3(float(p[2]), 0, float(p[3]))
 		var door := {"a": a, "b": b, "pos": pos, "open": 0.0, "node": null,
-			"vider": [], "lamp": null}
+			"vider": [], "verrous": [], "indice": "", "lamp": null}
 		if p.size() > 4:
-			for zid: String in p[4]:
+			# Soit une liste de zones à vider, soit {"vider", "verrous", "indice"}.
+			var opt: Variant = p[4]
+			var vider: Array = opt if opt is Array else (opt as Dictionary).get("vider", [])
+			for zid: String in vider:
 				(door["vider"] as Array).append(ids[zid])
+			if opt is Dictionary:
+				door["verrous"] = (opt as Dictionary).get("verrous", [])
+				door["indice"] = (opt as Dictionary).get("indice", "")
 		# Le mur de la porte : le long de x (porte qui regarde vers z) ou le long de z.
 		var za: Dictionary = _zones[a]
 		door["along_x"] = absf(pos.z - za["z0"]) < 0.01 or absf(pos.z - za["z1"]) < 0.01
@@ -194,6 +205,7 @@ func _load_level() -> void:
 	for zid: String in ex["vider"]:
 		(_exit["vider"] as Array).append(ids[zid])
 	_compute_paths()
+	enigmes.setup(_lv.get("enigmes", []), ids)
 
 
 static func _on_edge(z: Dictionary, p: Vector3) -> bool:
@@ -326,7 +338,22 @@ func _into(di: int, zi: int) -> Vector3:
 
 
 ## Pour le mode test : où le joueur doit aller (vers la sortie du niveau).
+## D'abord les énigmes qui bloquent une porte du chemin, puis la sortie.
 func bench_goal(from: Vector3) -> Vector3:
+	var path: Array = []
+	var z := zone_index_at(from)
+	var ez: int = _exit["zone"]
+	var guard := 0
+	while z >= 0 and z != ez and guard < 64:
+		guard += 1
+		var nz: int = _next_hop[ez][z]
+		if nz < 0:
+			break
+		path.append(_door_between(z, nz))
+		z = nz
+	var step := enigmes.bench_step(from, path, get_physics_process_delta_time())
+	if step.has("goal"):
+		return waypoint(from, step["goal"])
 	return waypoint(from, _origin + (_exit["pos"] as Vector3))
 
 
@@ -459,8 +486,19 @@ func _is_built(zi: int) -> bool:
 
 
 func _door_locked(d: Dictionary) -> bool:
+	return _door_needs_kill(d) or _door_needs_puzzle(d)
+
+
+func _door_needs_kill(d: Dictionary) -> bool:
 	for zi: int in d["vider"]:
 		if int(_zones[zi]["vivants"]) > 0:
+			return true
+	return false
+
+
+func _door_needs_puzzle(d: Dictionary) -> bool:
+	for v: String in d["verrous"]:
+		if not enigmes.verrou_ok(v):
 			return true
 	return false
 
@@ -497,7 +535,11 @@ func _update_doors(delta: float) -> void:
 		lamp.material_override = _mat_red if locked else _mat_green
 		if locked and _door_dist(di, p) < 2.5 and _locked_msg_t <= 0.0:
 			_locked_msg_t = 5.0
-			player.message("La porte est scellée.\nTuez tous les monstres de la salle.", 3.0)
+			if _door_needs_puzzle(d):
+				var hint: String = d["indice"]
+				player.message(hint if hint != "" else "La porte est verrouillée.", 4.0)
+			else:
+				player.message("La porte est scellée.\nTuez tous les monstres de la salle.", 3.0)
 	_locked_msg_t -= delta
 
 
@@ -569,6 +611,7 @@ func _request_zone(zi: int, prio: int) -> void:
 		inp["exit"] = _exit["pos"]
 	if zi == zone_index_at(_origin + (_lv["depart"] as Vector3)):
 		(inp["keep"] as Array).append(_lv["depart"])
+	(inp["keep"] as Array).append_array(enigmes.keep_points(zi))
 	var data := {}
 	Streamer.run_in_thread(DonjonBuilder.plan.bind(inp, data), _on_planned.bind(zi, _serial, data, prio))
 
@@ -592,6 +635,7 @@ func _on_planned(zi: int, serial: int, data: Dictionary, prio: int) -> void:
 		Streamer.queue_build(_build_exit.bind(zi, serial, data), prio + 3)
 	Streamer.queue_build(_build_scatter.bind(zi, serial, Kit.mesh_debris, data["debris"], data["debris_count"], 35.0), prio + 1)
 	Streamer.queue_build(_build_scatter.bind(zi, serial, Kit.mesh_stain, data["stains"], data["stains_count"], 25.0), prio + 1)
+	Streamer.queue_build(_build_enigmes.bind(zi, serial), prio + 2)
 	Streamer.queue_build(_mark_built.bind(zi, serial), prio)
 	# Les zombies en dernier : la réserve a eu le temps de se remplir.
 	Streamer.queue_build(_spawn_enemies.bind(zi, serial, data), prio - 200)
@@ -656,6 +700,7 @@ func _make_door(di: int) -> Node3D:
 		post.mesh = _door_post
 		post.position = Vector3(x, (DonjonPlan.DOOR_H + 0.25) * 0.5, 0)
 		node.add_child(post)
+	enigmes.decorate_door(node, d["verrous"])
 	var beam := MeshInstance3D.new()
 	beam.mesh = _door_beam
 	beam.position = Vector3(0, DonjonPlan.DOOR_H + 0.125, 0)
@@ -818,6 +863,12 @@ func _build_exit(zi: int, serial: int, data: Dictionary) -> void:
 	_exit_open = false
 
 
+func _build_enigmes(zi: int, serial: int) -> void:
+	var root := _root_for(zi, serial)
+	if root:
+		enigmes.build_zone(zi, root)
+
+
 func _mark_built(zi: int, serial: int) -> void:
 	var root := _root_for(zi, serial)
 	if root:
@@ -865,6 +916,7 @@ func _unload_zone(zi: int) -> void:
 			_lights.erase(l)
 	if _exit_node and _exit_node.get_parent() == root:
 		_exit_node = null
+	enigmes.unload_zone(zi)
 	# Les portes que plus aucune zone chargée ne touche disparaissent aussi.
 	for di: int in _zones[zi]["doors"]:
 		var d: Dictionary = _doors[di]

@@ -64,6 +64,7 @@ func _ready() -> void:
 		donjon.player = player
 		donjon.environment = env
 		player.guide = donjon.bench_goal
+		player.on_hand = donjon.enigmes.on_hand
 		donjon.start_level(start_level)
 
 	if capture:

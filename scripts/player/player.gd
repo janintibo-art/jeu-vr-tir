@@ -37,6 +37,9 @@ var _msg: Label3D
 var _msg_t := 0.0
 ## Mode test : renvoie le point où aller (fourni par le donjon).
 var guide := Callable()
+## Prendre / utiliser un objet : on_hand.call(action, main, vr) (fourni par le donjon).
+var on_hand := Callable()
+var _grip := {}            # main -> gâchette de saisie serrée ?
 
 
 func setup(is_vr: bool, is_bench: bool) -> void:
@@ -222,9 +225,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif k == KEY_F:
 			flashlight.visible = not flashlight.visible
+		elif k == KEY_E and on_hand.is_valid():
+			on_hand.call("toggle", head, false)
 
 
 func _process(delta: float) -> void:
+	if vr and on_hand.is_valid():
+		_poll_grip(_left)
+		_poll_grip(_right)
 	if _hurt_t > 0.0:
 		_hurt_t -= delta
 		_hurt_mat.albedo_color.a = clampf(_hurt_t, 0.0, 0.5)
@@ -289,6 +297,20 @@ func _physics_process(delta: float) -> void:
 	if _step_dist > 0.75 and is_on_floor():
 		_step_dist = 0.0
 		Sons.play(&"pas", global_position, -8.0, 0.1)
+
+
+## Gâchette de saisie (grip) : on lit sa valeur, plus fiable que les noms
+## de boutons qui changent selon les manettes. Serrer = prendre / utiliser,
+## relâcher = poser.
+func _poll_grip(hand: XRController3D) -> void:
+	var g := hand.get_float("grip")
+	var was: bool = _grip.get(hand, false)
+	if not was and g > 0.7:
+		_grip[hand] = true
+		on_hand.call("press", hand, true)
+	elif was and g < 0.4:
+		_grip[hand] = false
+		on_hand.call("release", hand, true)
 
 
 ## En VR, le joueur peut marcher dans sa pièce : on garde le corps

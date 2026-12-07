@@ -74,6 +74,7 @@ jeu_vr_tir/
     world/donjon_plan.gd     plan du donjon écrit à la main (3 niveaux)
     world/donjon.gd          donjon : chargement des salles, portes, sortie
     world/donjon_builder.gd  calcul d'une salle dans un thread (maillage, objets)
+    world/enigmes.gd         énigmes : leviers, clés, pierres et dalles, symboles
     world/chunk_streamer.gd  ancien couloir sans fin (option --couloir)
     core/sons.gd           sons 3D (réserve de voix) et musique
     world/kit.gd           matériaux et formes partagés
@@ -211,11 +212,11 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
    visible (points de visée), mesure de perf CPU/GPU juste même avec V-Sync.
 4. ⬜ Test dans le casque via Quest Link (`4_vr.bat`), puis premier `.apk`
    installé sur le Quest 3.
-5. ✱ **Le donjon** (v8, à valider sur le PC) : salles reliées par des couloirs et des portes, plan fixe
+5. ✅ **Le donjon** (v8, validé par Tibo le 2026-12-07) : salles reliées par des couloirs et des portes, plan fixe
    écrit à la main (3 niveaux). Chaque salle se charge quand on approche de
    sa porte et se décharge derrière nous ; les portes cachent ce qui suit
    (occlusion gratuite).
-6. ⬜ **Énigmes** : leviers, clés à porter dans la main, symboles à aligner,
+6. ✱ **Énigmes** (v9, à valider) : leviers, clés à porter dans la main, symboles à aligner,
    plaques de pression. Portes verrouillées tant que l'énigme n'est pas résolue.
    Saisie d'objets à la main en VR.
 7. ⬜ **Monstres variés**, nouveaux à chaque niveau : rampant rapide, colosse
@@ -266,6 +267,33 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
   que sur les zombies qu'il voit. Testé dans le cloud : les 3 niveaux
   traversés en ~3 min, aucune erreur.
 - Nouvelles options : `--niveau=N`, `--duree=S`, `--photos=N`, `--couloir`.
+
+### 2026-12-07 — Les énigmes (v9)
+- Tibo a validé le donjon v8 sur son PC.
+- `enigmes.gd` : 4 sortes d'énigmes, déclarées dans le plan (`"enigmes"` du
+  niveau) et branchées sur les portes (`"verrous"` + `"indice"` affiché quand
+  on s'approche de la porte fermée) :
+  - levier sur un mur (se baisse, voyant rouge → vert) ;
+  - clé dorée à prendre en main ; elle ouvre sa porte (serrure dorée sur le
+    cadre) quand on s'en approche avec ;
+  - pierre à porter sur une dalle de pression (le joueur debout dessus
+    l'enfonce aussi, mais seulement tant qu'il y reste) ;
+  - 3 symboles à aligner (lune, croix renversée, triangle, œil), avec une
+    fresque rouge qui donne l'ordre dans une autre salle.
+- Prendre / utiliser : VR = approcher la main et serrer la gâchette de saisie
+  (grip), relâcher pour poser ; écran = viser + E (E encore pour poser).
+  La valeur du grip est lue directement (pas de nom de bouton).
+- Léger : l'état des énigmes est gardé à part (quelques nombres) ; une salle
+  détruite puis reconstruite retrouve leviers, pierres et symboles à leur
+  place. Pas de physique sur les objets : un seul rayon pour les poser au sol.
+- Placement : niveau 1 = 2 leviers (salle des piliers + réserve) pour la grille
+  du couloir est, clé dans la morgue ; niveau 2 = 2 pierres de l'ossuaire à
+  poser sur les dalles des cryptes ouest et est pour ouvrir l'escalier ;
+  niveau 3 = fresque de la chapelle + symboles de la salle des chaînes, clé
+  noire dans l'antichambre.
+- Mode test : le joueur résout les énigmes tout seul (va au levier, prend la
+  clé, porte les pierres, tourne les symboles). Testé dans le cloud : les 3
+  niveaux sont traversés sans erreur (3 essais).
 
 ## Points d'attention
 
