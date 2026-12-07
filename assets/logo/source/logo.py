@@ -1,4 +1,4 @@
-﻿# Logo CHARNIER : lettres taillÃ©es dans la chair et les os, sang qui coule, griffures.
+# Logo CHARNIER : lettres taillées dans la chair et les os, sang qui coule, griffures.
 # blender --background --python logo.py -- <dossier_sortie> [apercu]
 import bpy, sys, os, math, random
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -20,9 +20,9 @@ if APERCU:
 # --- Les lettres ---
 cu = bpy.data.curves.new('titre', 'FONT')
 cu.body = 'CHARNIER'
-cu.font = bpy.data.fonts.load(r'C:\Windows\Fonts\impact.ttf')
+cu.font = bpy.data.fonts.load(r'C:\Windows\Fonts\ariblk.ttf')
 cu.size = 1.0
-cu.space_character = 1.04
+cu.space_character = 1.14
 cu.extrude = 0.11
 cu.bevel_depth = 0.018
 cu.bevel_resolution = 3
@@ -44,16 +44,16 @@ xmin, xmax, ymin, ymax, zmax = min(xs), max(xs), min(ys), max(ys), max(zs)
 haut = ymax - ymin
 print('[logo] lettres', xmin, xmax, ymin, ymax, zmax)
 
-# --- Griffures : 3 entailles parallÃ¨les en travers de "AR" et une autre sur "IE" ---
+# --- Griffures : 3 entailles parallèles en travers de "AR" et une autre sur "IE" ---
 def griffes(cx, cy, angle, longueur, nb=3, ecart=0.11):
     for i in range(nb):
         bpy.ops.mesh.primitive_cube_add(size=1)
         g = bpy.context.active_object
-        g.scale = (longueur * random.uniform(0.85, 1.1), 0.032, 0.2)
+        g.scale = (longueur * random.uniform(0.85, 1.1), 0.03, 0.075)
         g.rotation_euler = (math.radians(random.uniform(-8, 8)), 0, math.radians(angle))
         d = (i - (nb - 1) / 2) * ecart
         g.location = (cx + d * math.sin(math.radians(angle)) * -1,
-                      cy + d * math.cos(math.radians(angle)), zmax + 0.02)
+                      cy + d * math.cos(math.radians(angle)), zmax + 0.012)
         bpy.ops.object.modifier_add(type='SIMPLE_DEFORM')
         g.modifiers[-1].deform_method = 'TAPER'
         g.modifiers[-1].factor = 0.9
@@ -61,10 +61,10 @@ def griffes(cx, cy, angle, longueur, nb=3, ecart=0.11):
         C.appliquer_modifs(g)
         C.soustraire(titre, g)
 
-griffes(xmin + (xmax - xmin) * 0.42, ymin + haut * 0.55, -58, 1.15)
-griffes(xmin + (xmax - xmin) * 0.83, ymin + haut * 0.45, -62, 0.8, nb=3, ecart=0.09)
+griffes(xmin + (xmax - xmin) * 0.555, ymin + haut * 0.55, -60, 0.55, nb=3, ecart=0.07)
+griffes(xmin + (xmax - xmin) * 0.095, ymin + haut * 0.5, -55, 0.45, nb=3, ecart=0.065)
 
-C.deformer(titre, 0.012, 0.06)
+C.deformer(titre, 0.006, 0.06)
 C.remesh(titre, 0.012 if APERCU else 0.006)
 C.deformer(titre, 0.006, 0.02)
 C.lisser(titre)
@@ -73,10 +73,10 @@ chair = C.mat_organique('chair_os', [
     (0.0, (0.03, 0.0, 0.003)),
     (0.40, (0.17, 0.01, 0.01)),
     (0.53, (0.40, 0.04, 0.035)),
-    (0.63, (0.58, 0.17, 0.13)),
-    (0.67, (0.78, 0.64, 0.48)),
+    (0.66, (0.58, 0.17, 0.13)),
+    (0.74, (0.78, 0.64, 0.48)),
     (1.0, (0.88, 0.82, 0.66)),
-], echelle=3.0, sss=0.25, rugo=0.38, bosse=0.45, ao_dist=0.05, fibres=14.0)
+], echelle=3.0, sss=0.25, rugo=0.38, bosse=0.45, ao_dist=0.09, fibres=14.0)
 C.donner_mat(titre, chair)
 
 # --- Le sang ---
@@ -94,17 +94,17 @@ def bas_lettre(x):
 drips_max = 0.0
 essais = 0
 nb = 0
-while nb < (26 if not APERCU else 22) and essais < 400:
+while nb < 30 and essais < 600:
     essais += 1
     x = random.uniform(xmin + 0.05, xmax - 0.05)
     yb = bas_lettre(x)
     if yb is None:
         continue
-    r = random.uniform(0.013, 0.03)
-    longueur = random.choice([0.05, 0.1, 0.15, 0.22, 0.35]) * random.uniform(0.7, 1.2)
-    y_haut = yb + random.uniform(0.08, haut * 0.7)
+    r = random.uniform(0.016, 0.034)
+    longueur = random.choice([0.08, 0.15, 0.25, 0.35, 0.5]) * random.uniform(0.7, 1.2)
+    y_haut = yb + random.uniform(0.04, haut * 0.28)
     zf = None
-    # coulÃ©e sur la face avant
+    # coulée sur la face avant
     y = y_haut
     pas = r * 0.5
     while y > yb + 0.004:
@@ -130,21 +130,39 @@ while nb < (26 if not APERCU else 22) and essais < 400:
         y -= pas
     sang.boule((x, fin - r * 0.6, zf - 0.02 - r * 0.6), r * 1.75)
     drips_max = max(drips_max, longueur + r * 3)
-    # flaque en haut de la coulÃ©e
+    # flaque en haut de la coulée
     sang.boule((x, y_haut, surface_avant(x, y_haut) or zf), r * 2.2, aplati=(1.4, 1.0, 0.35))
     nb += 1
 
-# Ã©claboussures sur les lettres
-for i in range(90 if not APERCU else 50):
+# sang versé sur le haut des lettres, qui coule un peu sur la face
+for i in range(40):
+    x = random.uniform(xmin + 0.03, xmax - 0.03)
+    ok, loc, nrm, idx = titre.ray_cast(Vector((x, ymax + 1, 0)), Vector((0, -1, 0)))
+    if not ok or loc.y < ymax - haut * 0.25:
+        continue
+    yt = loc.y
+    r = random.uniform(0.014, 0.026)
+    zt = surface_avant(x, yt - 0.01) or zmax
+    sang.boule((x, yt, zt - 0.03), r * 2.0, aplati=(2.2, 0.8, 1.2))
+    y = yt
+    while y > yt - random.uniform(0.04, 0.16):
+        z = surface_avant(x, y)
+        if z is not None:
+            sang.boule((x, y, z - r * 0.15), r)
+        y -= r * 0.5
+    sang.boule((x, y, (surface_avant(x, y) or zt) - r * 0.1), r * 1.5)
+
+# éclaboussures sur les lettres
+for i in range(35):
     x = random.uniform(xmin, xmax)
     y = random.uniform(ymin, ymax)
     z = surface_avant(x, y)
     if z is None:
         continue
-    r = random.choice([0.006, 0.01, 0.016, 0.03])
+    r = random.choice([0.005, 0.008, 0.012])
     sang.boule((x, y, z - r * 0.1), r, aplati=(random.uniform(0.8, 1.8), random.uniform(0.8, 1.4), 0.3))
 
-# --- LumiÃ¨res ---
+# --- Lumières ---
 cx = (xmin + xmax) / 2
 cy = (ymin - drips_max + ymax) / 2
 C.lumiere('cle', 'AREA', (cx - 2.5, ymax + 3.5, 5), 1100, (1.0, 0.9, 0.82), 3.0, (cx, cy, 0))

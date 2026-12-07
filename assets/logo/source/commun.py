@@ -1,4 +1,4 @@
-﻿# Outils communs pour les scripts du logo et de l'icÃ´ne CHARNIER.
+# Outils communs pour les scripts du logo et de l'icône CHARNIER.
 import bpy, math, random
 from mathutils import Vector
 
@@ -229,7 +229,7 @@ def camera_ortho(centre, echelle):
 
 
 class Gouttes:
-    """Sang liquide en mÃ©taballes (les boules se fondent entre elles)."""
+    """Sang liquide en métaballes (les boules se fondent entre elles)."""
 
     def __init__(self, mat):
         self.mb = bpy.data.metaballs.new('sang')
