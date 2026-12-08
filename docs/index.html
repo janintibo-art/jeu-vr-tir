@@ -160,8 +160,9 @@
   footer { padding: 40px 0 60px; color: var(--doux); font-size: .85rem; text-align: center; }
   footer a { color: var(--doux); }
 
+  .hero video { opacity: 0; transition: opacity .8s; pointer-events: none; }
+  .hero video.prete { opacity: 1; }
   @media (prefers-reduced-motion: reduce) {
-    .hero video { display: none; }
     html { scroll-behavior: auto; }
   }
 </style>
@@ -170,13 +171,10 @@
 
 <header class="hero">
   <img class="poster" src="media/affiche.jpg" alt="">
-  <video autoplay muted loop playsinline poster="media/affiche.jpg">
-    <source src="media/apercu.mp4" type="video/mp4">
-  </video>
   <div class="contenu">
     <span class="surtitre">Réalité virtuelle · Meta Quest 3 · PC</span>
     <h1><img class="logo" src="logo.png" alt="CHARNIER"><span>Le donjon des morts</span></h1>
-    <p class="accroche">Descends dans les caves. Les morts ne dorment jamais vraiment. Remonte à la surface… si le Gardien te laisse passer.</p>
+    <p class="accroche">Descends dans les caves. Les morts ne dorment jamais vraiment. Remonte à la surface… si le Gardien te laisse passer. Et ce n'est que le début.</p>
     <div class="boutons">
       <a class="bouton rouge" href="#telecharger">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
@@ -199,14 +197,17 @@
   <section id="jeu">
     <div class="contenu">
       <h2>Le jeu</h2>
-      <p class="intro">Un jeu de tir en réalité virtuelle, sombre et gore. Pistolet dans une main, lampe dans l'autre, tu explores un donjon qui descend de plus en plus profond… avant de retrouver le ciel.</p>
+      <p class="intro">Un jeu de tir en réalité virtuelle, sombre et gore. Pistolet dans une main, lampe dans l'autre, tu traverses sept niveaux : un donjon qui descend toujours plus profond, des ruines sous la brume, un asile abandonné, un laboratoire secret… et un grand huit vers l'enfer.</p>
       <div class="atouts">
-        <div class="atout"><span class="ico">🕯️</span><h3>4 niveaux</h3><p>Les caves, les catacombes, le sanctuaire, puis les ruines à l'air libre : cimetière, village abandonné et tour en ruine.</p></div>
+        <div class="atout"><span class="ico">🕯️</span><h3>7 niveaux</h3><p>Les caves, les catacombes, le sanctuaire, les ruines à l'air libre (cimetière, village, tour), l'asile psychiatrique, le laboratoire et le grand huit.</p></div>
+        <div class="atout"><span class="ico">🎢</span><h3>Le grand huit</h3><p>Plus de trois minutes en wagon : montées à la chaîne, chutes de 30 mètres, une grotte, et des morts qui surgissent de partout.</p></div>
+        <div class="atout"><span class="ico">🧪</span><h3>L'asile et le labo</h3><p>Couloirs carrelés, lumières qui grésillent, mots écrits au sang, cuves pleines de corps et le Patient zéro qui attend au fond.</p></div>
         <div class="atout"><span class="ico">🧟</span><h3>Des morts variés</h3><p>Zombies, faux cadavres qui se relèvent quand tu passes, cracheurs d'acide, colosses et chiens zombies qui bondissent.</p></div>
-        <div class="atout"><span class="ico">👁️</span><h3>Le Gardien</h3><p>Un boss géant : crève ses pustules, puis vise sa tête, pendant qu'il frappe le sol et appelle ses morts.</p></div>
+        <div class="atout"><span class="ico">👁️</span><h3>Deux boss</h3><p>Le Gardien, géant : crève ses pustules, puis vise sa tête pendant qu'il frappe le sol et appelle ses morts. Puis le Patient zéro, au fond du labo.</p></div>
         <div class="atout"><span class="ico">🗝️</span><h3>Des énigmes</h3><p>Leviers, clés, pierres à poser sur des dalles, symboles à aligner d'après une fresque.</p></div>
         <div class="atout"><span class="ico">🪓</span><h3>Pistolet et hache</h3><p>En VR, la hache se manie pour de vrai : plus ton geste est rapide, plus le coup fait mal. Et elle est silencieuse.</p></div>
-        <div class="atout"><span class="ico">⚡</span><h3>Fluide sur Quest 3</h3><p>Pensé pour tourner à 90 images par seconde dans le casque, sans PC.</p></div>
+        <div class="atout"><span class="ico">💀</span><h3>Menu, vie et sauvegarde</h3><p>Un menu qui flotte dans le noir au milieu des cris, un chargeur de 12 balles à recharger à la main, et la partie gardée à chaque niveau.</p></div>
+        <div class="atout"><span class="ico">⚡</span><h3>Fluide sur Quest 3</h3><p>Pensé pour tourner à 90 images par seconde dans le casque, sans PC, avec plusieurs réglages de qualité.</p></div>
       </div>
     </div>
   </section>
@@ -214,11 +215,12 @@
   <section id="bande-annonce" class="bande">
     <div class="contenu bande-annonce">
       <h2>En vidéo</h2>
-      <p class="intro">Quelques minutes dans le donjon, capturées directement dans le jeu.</p>
+      <p class="intro">Les caves, l'asile, le laboratoire et le grand huit, capturés directement dans le jeu.</p>
       <video controls preload="metadata" poster="media/affiche.jpg">
         <source src="media/video.mp4" type="video/mp4">
         Ton navigateur ne lit pas cette vidéo : <a href="media/video.mp4">télécharge-la</a>.
       </video>
+      <p class="intro" style="margin:.8rem 0 0;font-size:.9em">La vidéo ne se lance pas ? <a href="media/video.mp4">Ouvre-la directement</a>.</p>
     </div>
   </section>
 
@@ -227,17 +229,19 @@
       <h2>Photos</h2>
       <p class="intro">Clique sur une photo pour l'agrandir.</p>
       <div class="galerie" id="galerie">
-        <button data-grand="media/photo_1.jpg"><img src="media/photo_1_petite.jpg" alt="Combat dans la salle des piliers" loading="lazy" width="640" height="360"></button>
-        <button data-grand="media/photo_2.jpg"><img src="media/photo_2_petite.jpg" alt="Les morts arrivent par la porte" loading="lazy" width="640" height="360"></button>
-        <button data-grand="media/photo_3.jpg"><img src="media/photo_3_petite.jpg" alt="Un couloir des caves" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_1.jpg"><img src="media/photo_1_petite.jpg" alt="Le menu, dans le noir" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_2.jpg"><img src="media/photo_2_petite.jpg" alt="Combat dans les caves" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_3.jpg"><img src="media/photo_3_petite.jpg" alt="Une porte s'ouvre sur le couloir" loading="lazy" width="640" height="360"></button>
         <button data-grand="media/photo_4.jpg"><img src="media/photo_4_petite.jpg" alt="Le Gardien entre en rage" loading="lazy" width="640" height="360"></button>
         <button data-grand="media/photo_5.jpg"><img src="media/photo_5_petite.jpg" alt="Le Gardien s'effondre" loading="lazy" width="640" height="360"></button>
-        <button data-grand="media/photo_6.jpg"><img src="media/photo_6_petite.jpg" alt="Dehors, dans les ruines" loading="lazy" width="640" height="360"></button>
-        <button data-grand="media/photo_7.jpg"><img src="media/photo_7_petite.jpg" alt="Les ruines et la forêt dans la brume" loading="lazy" width="640" height="360"></button>
-        <button data-grand="media/photo_8.jpg"><img src="media/photo_8_petite.jpg" alt="Le cimetière" loading="lazy" width="640" height="360"></button>
-        <button data-grand="media/photo_9.jpg"><img src="media/photo_9_petite.jpg" alt="Le village abandonné" loading="lazy" width="640" height="360"></button>
-        <button data-grand="media/photo_10.jpg"><img src="media/photo_10_petite.jpg" alt="Un mort dans le village" loading="lazy" width="640" height="360"></button>
-        <button data-grand="media/photo_11.jpg"><img src="media/photo_11_petite.jpg" alt="Corps à corps au milieu des ruines" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_6.jpg"><img src="media/photo_6_petite.jpg" alt="Les morts sortent de la brume, dans les ruines" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_7.jpg"><img src="media/photo_7_petite.jpg" alt="Le cimetière" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_8.jpg"><img src="media/photo_8_petite.jpg" alt="Le couloir de l'asile" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_9.jpg"><img src="media/photo_9_petite.jpg" alt="Combat dans le réfectoire de l'asile" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_10.jpg"><img src="media/photo_10_petite.jpg" alt="Le laboratoire : projet Lazare" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_11.jpg"><img src="media/photo_11_petite.jpg" alt="La salle des serveurs du labo" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_12.jpg"><img src="media/photo_12_petite.jpg" alt="Le grand huit fonce dans la mine" loading="lazy" width="640" height="360"></button>
+        <button data-grand="media/photo_13.jpg"><img src="media/photo_13_petite.jpg" alt="Un corps sur le rail" loading="lazy" width="640" height="360"></button>
       </div>
     </div>
   </section>
@@ -327,6 +331,27 @@
 
 <dialog id="zoom" aria-label="Photo agrandie"><img alt=""></dialog>
 <script>
+  // Vidéo de fond de l'en-tête : ajoutée par le script, et seulement si le
+  // navigateur peut la lancer seul. Sans script (NoScript, Tor Browser...) ou
+  // si la lecture automatique est refusée, on garde l'image fixe : plus de
+  // gros panneau « média bloqué » par-dessus la page.
+  (() => {
+    const reduit = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const eco = navigator.connection && navigator.connection.saveData;
+    if (reduit || eco) return;
+    const v = document.createElement('video');
+    v.muted = true; v.defaultMuted = true; v.loop = true; v.playsInline = true;
+    v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
+    v.setAttribute('aria-hidden', 'true'); v.preload = 'auto';
+    v.src = 'media/apercu.mp4';
+    const retirer = () => v.remove();
+    v.addEventListener('error', retirer);
+    v.addEventListener('playing', () => v.classList.add('prete'), { once: true });
+    document.querySelector('.hero .poster').after(v);
+    const p = v.play();
+    if (p && p.catch) p.catch(retirer);
+  })();
+
   // Agrandir une photo : clic dessus, puis clic n'importe où (ou Échap) pour fermer.
   const zoom = document.getElementById('zoom');
   const big = zoom.querySelector('img');
