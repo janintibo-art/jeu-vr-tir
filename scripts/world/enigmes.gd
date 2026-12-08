@@ -731,3 +731,15 @@ func _bench_fetch(from: Vector3, id: String) -> Dictionary:
 
 static func _flat(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+## Montre à la vitrine (début de niveau) les matières des énigmes.
+func vitrine(v: Vitrine) -> void:
+	_init_shared()
+	for m: Material in [_mat_key, _mat_stone, _mat_plate, _mat_knob]:
+		v.matiere(m)
+	v.maillage(_mesh_stone)
+	v.maillage(_mesh_tile)
+	for list: Array in [_sym_mats, _sym_ok_mats, _fresco_mats]:
+		if not list.is_empty():
+			v.maillage(_mesh_glyph, list[0])

@@ -479,3 +479,20 @@ func _current() -> String:
 	var c := String(_anim.current_animation)
 	c = c.get_slice("/", c.get_slice_count("/") - 1)
 	return c.get_slice("|", c.get_slice_count("|") - 1)
+
+
+
+## Montre à la vitrine (début de niveau) : la peau du boss (elle brille :
+## un autre shader que celle des zombies), ses points faibles, sa barre.
+static func vitrine(v: Vitrine) -> void:
+	_init_shared()
+	v.maillage(_mesh_weak)
+	if _mat_skin == null and Zombie._skin:
+		_mat_skin = Zombie._skin.duplicate() as StandardMaterial3D
+		_mat_skin.emission_enabled = true
+	if _mat_skin == null:
+		return
+	var m := Zombie._scene.instantiate() as Node3D
+	for mi: MeshInstance3D in m.find_children("*", "MeshInstance3D", true, false):
+		mi.material_override = _mat_skin
+	v.modele(m, 1.0 / maxf(Zombie._scale, 0.001) * 1.8)

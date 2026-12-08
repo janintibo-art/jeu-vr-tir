@@ -86,3 +86,21 @@ func _set_active(n: Node, active: bool) -> void:
 		(n as Node3D).visible = active
 		if not active:
 			(n as Node3D).global_position = Vector3(0, -500, 0)
+
+
+## Au moins un exemplaire de chaque sorte existe (pour la vitrine).
+func pret() -> bool:
+	for kind: StringName in _created:
+		if int(_created[kind]) == 0:
+			return false
+	return true
+
+
+func sortes() -> Array:
+	return _all.keys()
+
+
+## Un exemplaire (actif ou non) de cette sorte, pour le montrer à la vitrine.
+func exemple(kind: StringName) -> Node:
+	var list: Array = _all.get(kind, [])
+	return list[0] if not list.is_empty() else null

@@ -101,6 +101,9 @@ static func apply_viewport(vp: Viewport, vr: bool) -> void:
 		vp.msaa_3d = Viewport.MSAA_8X
 	vp.positional_shadow_atlas_size = 2048 if not pc_plus else 4096
 	vp.positional_shadow_atlas_16_bits = true
+	# Modèles simplifiés au loin (LOD) : on passe plus tôt au modèle simplifié
+	# sur le Quest (2 pixels d'erreur tolérés au lieu de 1).
+	vp.mesh_lod_threshold = 1.0 if pc_plus else 2.0
 	if vr:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = float(vr_scale()[1])

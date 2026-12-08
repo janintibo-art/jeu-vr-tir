@@ -17,6 +17,12 @@ extends Node3D
 ##  - Une salle entière = 1 maillage à 3 matériaux (3 appels de dessin),
 ##    + 1 MultiMesh par sorte d'objet.
 ##  - Les portes fermées cachent ce qui est derrière : rien à dessiner.
+##  - Portails (v29) : une salle voisine n'est dessinée que si sa porte est
+##    ouverte ET dans le champ de vision (voir _update_portals). Ses monstres
+##    aussi. Ses lampes restent allumées tant que la porte est ouverte.
+##  - Vitrine (v29) : au début de chaque niveau, derrière l'écran noir, tout ce
+##    que le niveau dessinera est montré une fois à la carte graphique
+##    (voir vitrine.gd) : plus d'à-coup la première fois qu'on voit un objet.
 
 signal level_started(index: int)
 
@@ -29,6 +35,8 @@ const TILE := 2.5            # une tuile de texture = 2,5 m
 const WALL_T := 0.2          # épaisseur des boîtes de collision des murs
 const LEVEL_SPACING := 400.0 # chaque niveau est construit loin du précédent
 const EXIT_RADIUS := 1.4
+const PORTAIL_ANGLE := 80.0  # une porte est « en vue » à moins de 80° du regard (large : casque + marge)
+const PORTAIL_PRES := 2.5    # tout près d'une porte, la salle derrière est toujours dessinée
 
 var player: Player
 var environment: Environment
@@ -65,6 +73,10 @@ var _boss_state := {}       # phase et points de vie du boss, gardés entre deux
 var _check_t := 0.0
 var _outside: Node3D         # dehors : forêt lointaine + soleil (un niveau "dehors" seulement)
 var _env_default := {}       # réglages de l'ambiance des caves, remis en quittant le dehors
+var portails := true         # false avec --sans_portails (pour comparer)
+var _vue := {}               # zone -> dessinée cette image ?
+var _start_token := 0        # change à chaque lancement de niveau
+var _preparing := false      # vitrine en cours
 
 # Ressources partagées par toutes les salles.
 static var _door_panel: BoxMesh
@@ -94,6 +106,7 @@ func _ready() -> void:
 	add_child(enigmes)
 	Zombie.guide = self
 	Zombie.on_killed = _on_zombie_killed
+	portails = not OS.get_cmdline_user_args().has("--sans_portails")
 
 
 func _exit_tree() -> void:
@@ -164,6 +177,10 @@ static func _init_shared() -> void:
 func start_level(index: int) -> void:
 	_unload_all()
 	_boss_state = {}
+	_start_token += 1
+	_preparing = false
+	# Écran noir jusqu'à ce que la première salle et la vitrine soient prêtes.
+	player.fade(1.0, 0.0)
 	level = clampi(index, 0, _levels.size() - 1)
 	_lv = _levels[level]
 	Sauvegarde.niveau_commence(level)
@@ -173,6 +190,7 @@ func start_level(index: int) -> void:
 	_origin = Vector3(LEVEL_SPACING * level, 0, 0)
 	if _lv.get("rail", false):
 		_start_rail()
+		player.fade(0.0, 0.8)
 		return
 	_load_level()
 	_setup_level_materials()
@@ -572,19 +590,21 @@ func _process(delta: float) -> void:
 	if _check_t <= 0.0:
 		_check_t = 1.0
 		_check_zone_monsters()
-	if _waiting_start and _is_built(_cz) and not _busy:
-		_waiting_start = false
-		player.frozen = false
-		player.message(_lv["nom"], 4.0)
-		level_started.emit(level)
-		print("[Donjon] Première salle prête, le joueur peut bouger.")
+	if portails:
+		_update_portals()
+	if _waiting_start and _is_built(_cz) and not _busy and not _preparing:
+		_preparer_niveau()
 	if player.bench:
 		_log_t -= delta
 		if _log_t <= 0.0:
 			_log_t = 5.0
 			var lp := player.global_position - _origin
-			print("[Donjon] %.0f s | joueur dans « %s » (%.1f, %.1f) | zones chargées %d | zombies %d | PV %d"
-				% [Time.get_ticks_msec() / 1000.0, _zones[_cz]["nom"], lp.x, lp.z, _loaded.size(), Zombie.active.size(), player.hp])
+			var drawn := 0
+			for zi: int in _loaded:
+				if (_loaded[zi] as Node3D).visible:
+					drawn += 1
+			print("[Donjon] %.0f s | joueur dans « %s » (%.1f, %.1f) | zones chargées %d, dessinées %d | zombies %d | PV %d"
+				% [Time.get_ticks_msec() / 1000.0, _zones[_cz]["nom"], lp.x, lp.z, _loaded.size(), drawn, Zombie.active.size(), player.hp])
 
 
 func _on_enter_zone(zi: int) -> void:
@@ -816,7 +836,6 @@ func _on_player_died() -> void:
 	start_level(level)
 	_busy = false
 	player.message("On recommence...", 2.0)
-	await player.fade(0.0, 0.8)
 
 
 func _next_level() -> void:
@@ -833,7 +852,6 @@ func _next_level() -> void:
 		print("[Donjon] Fin du donjon : retour au début.")
 	start_level(0 if last else level + 1)
 	_busy = false
-	await player.fade(0.0, 0.8)
 
 
 # =====================================================================
@@ -992,13 +1010,7 @@ func _build_objects(zi: int, serial: int, data: Dictionary) -> void:
 		return
 	var pillar: Mesh = Nature.mesh_column if data.get("ruines", false) else _mesh_pillar
 	_multimesh(root, pillar, data["pillars"], data["pillars_count"], 45.0, _mats["pilier"])
-	var deco_mesh: Mesh = null
-	match String(data["deco_kind"]):
-		"caisses": deco_mesh = _mesh_crate
-		"cercueils": deco_mesh = _mesh_coffin
-		"chaines": deco_mesh = _mesh_chain
-		"blocs", "tombes", "maisons": deco_mesh = Nature.mesh_block
-		_: deco_mesh = Asile.meshes.get(String(data["deco_kind"]), Labo.meshes.get(String(data["deco_kind"])))
+	var deco_mesh := _deco_mesh(String(data["deco_kind"]))
 	if deco_mesh:
 		var stone_deco: bool = ["blocs", "tombes", "maisons"].has(data["deco_kind"])
 		var deco_mat: Material = _mats["pilier"] if stone_deco else null
@@ -1008,6 +1020,15 @@ func _build_objects(zi: int, serial: int, data: Dictionary) -> void:
 		match String(ex[0]):
 			"croix": _multimesh(root, Nature.mesh_cross, ex[1], ex[2], 50.0, _mats["pilier"])
 			"tertre": _multimesh(root, Nature.mesh_mound, ex[1], ex[2], 40.0, null)
+
+
+func _deco_mesh(kind: String) -> Mesh:
+	match kind:
+		"caisses": return _mesh_crate
+		"cercueils": return _mesh_coffin
+		"chaines": return _mesh_chain
+		"blocs", "tombes", "maisons": return Nature.mesh_block
+	return Asile.meshes.get(kind, Labo.meshes.get(kind))
 
 
 ## Dehors : arbres, buissons, herbe et lierre. Seuls les arbres font de
@@ -1061,6 +1082,13 @@ func _build_lamps(zi: int, serial: int, data: Dictionary) -> void:
 	if root == null:
 		return
 	var lights: Array[OmniLight3D] = []
+	# Les lumières vont dans un nœud à part : la salle peut être cachée
+	# (hors de vue) tout en éclairant encore le pas de sa porte ouverte.
+	var lroot := Node3D.new()
+	lroot.name = "Lumieres_%s" % _zones[zi]["id"]
+	lroot.position = _origin
+	add_child(lroot)
+	root.set_meta("lroot", lroot)
 	for l: Dictionary in data["lamps"]:
 		var pos: Vector3 = l["pos"]
 		var lamp := MeshInstance3D.new()
@@ -1093,7 +1121,7 @@ func _build_lamps(zi: int, serial: int, data: Dictionary) -> void:
 		light.set_meta("broken", l["broken"])
 		light.set_meta("seed", l["seed"])
 		light.set_meta("mesh", lamp)
-		root.add_child(light)
+		lroot.add_child(light)
 		if l["broken"]:
 			var buzz := Sons.make_neon_player()
 			if buzz:
@@ -1209,6 +1237,8 @@ func _unload_zone(zi: int) -> void:
 	if root.has_meta("lights"):
 		for l: OmniLight3D in root.get_meta("lights"):
 			_lights.erase(l)
+	if root.has_meta("lroot"):
+		(root.get_meta("lroot") as Node).queue_free()
 	if _exit_node and _exit_node.get_parent() == root:
 		_exit_node = null
 	enigmes.unload_zone(zi)
@@ -1272,7 +1302,11 @@ func _update_lamp_shadows() -> void:
 	if n <= 0 or player == null or _lights.is_empty():
 		return
 	var p := player.global_position
-	var sorted := _lights.duplicate()
+	# Les lampes des salles fermées sont éteintes : elles ne comptent pas.
+	var sorted := _lights.filter(func(l: OmniLight3D) -> bool: return l.is_visible_in_tree())
+	for l: OmniLight3D in _lights:
+		if l.shadow_enabled and not l.is_visible_in_tree():
+			l.shadow_enabled = false
 	sorted.sort_custom(func(a: OmniLight3D, b: OmniLight3D) -> bool:
 		return a.global_position.distance_squared_to(p) < b.global_position.distance_squared_to(p))
 	for i in sorted.size():
@@ -1298,3 +1332,158 @@ func _flicker(delta: float) -> void:
 		(l.get_meta("mesh") as Node3D).visible = on
 		if l.has_meta("buzz"):
 			(l.get_meta("buzz") as AudioStreamPlayer3D).stream_paused = not on
+
+
+# =====================================================================
+#  Début de niveau : vitrine derrière l'écran noir (v29)
+# =====================================================================
+
+## La première salle est construite : on montre tout le niveau une fois à la
+## carte graphique (vitrine), puis on rallume l'écran.
+func _preparer_niveau() -> void:
+	_preparing = true
+	var token := _start_token
+	var t0 := Time.get_ticks_msec()
+	# La réserve (monstres, sang...) se remplit petit à petit : il faut au
+	# moins un exemplaire de chaque pour le montrer.
+	while not Pool.pret() and Time.get_ticks_msec() - t0 < 4000:
+		await get_tree().process_frame
+	if token != _start_token:
+		return
+	var v := Vitrine.creer(player.head)
+	_remplir_vitrine(v)
+	for i in Vitrine.IMAGES:
+		await get_tree().process_frame
+	var n := v.compte()
+	v.queue_free()
+	if token != _start_token:
+		return
+	print("[Donjon] Vitrine : %d objets montrés à la carte graphique, niveau prêt en %d ms."
+		% [n, Time.get_ticks_msec() - t0])
+	_preparing = false
+	_waiting_start = false
+	player.frozen = false
+	player.message(_lv["nom"], 4.0)
+	level_started.emit(level)
+	print("[Donjon] Première salle prête, le joueur peut bouger.")
+	player.fade(0.0, 0.6)
+
+
+## Tout ce que ce niveau peut dessiner.
+func _remplir_vitrine(v: Vitrine) -> void:
+	# Murs, sols, plafonds, piliers du niveau.
+	for m: Material in _mats.values():
+		v.matiere(m)
+	v.maillage(_mesh_pillar, _mats.get("pilier"))
+	# Décor de chaque zone (même celles qu'on n'a pas encore vues : la Morgue...).
+	var dehors := false
+	for zn: Dictionary in _zones:
+		var kind := String(zn["deco"])
+		var dm := _deco_mesh(kind)
+		if dm:
+			var stone: bool = ["blocs", "tombes", "maisons"].has(kind)
+			v.maillage(dm, _mats.get("pilier") if stone else null)
+		if zn["style"] == "ruines":
+			dehors = true
+	if dehors:
+		for m: Mesh in [Nature.mesh_column, Nature.mesh_trunk, Nature.mesh_crown, Nature.mesh_bush,
+				Nature.mesh_grass, Nature.mesh_ivy, Nature.mesh_dirt]:
+			v.maillage(m)
+		v.maillage(Nature.mesh_cross, _mats.get("pilier"))
+		v.maillage(Nature.mesh_mound)
+	# Débris, taches, lampes, portes, sortie.
+	v.maillage(Kit.mesh_debris)
+	v.maillage(Kit.mesh_stain)
+	v.maillage(Kit.mesh_lamp, _mats.get("lampe"))
+	v.maillage(Kit.mesh_lamp)
+	for m: Mesh in [_door_panel, _door_post, _door_beam, _mesh_crate, _mesh_coffin, _mesh_chain]:
+		v.maillage(m)
+	for m: Material in [_mat_red, _mat_green, Kit.mat_blood, Kit.mat_flesh, Kit.mat_gore, Kit.mat_eye,
+			Kit.mat_metal, Kit.mat_flash, Kit.mat_lamp, Kit.mat_skin, Kit.mat_sight, Kit.mat_debris]:
+		v.matiere(m)
+	# Énigmes de tout le niveau (clés, pierres, symboles...).
+	enigmes.vitrine(v)
+	# Tout ce qui sort de la réserve : sang, poussière, taches, crachats...
+	for kind: StringName in Pool.sortes():
+		if kind == &"zombie":
+			continue
+		var ex := Pool.exemple(kind)
+		if ex:
+			v.copier(ex)
+	# Le joueur : armes, hache rangée, sang sur le visage, messages.
+	v.copier(player)
+	# Les monstres : un vrai modèle animé de chaque sorte (même shader pour
+	# toutes les couleurs), le chien, et le boss s'il y en a un.
+	Zombie.vitrine(v)
+	var boss := false
+	for zn: Dictionary in _zones:
+		if not (zn["boss"] as Array).is_empty():
+			boss = true
+	if boss:
+		Boss.vitrine(v)
+
+
+# =====================================================================
+#  Portails : ne dessiner que les salles qu'on peut voir (v29)
+# =====================================================================
+
+## Une salle voisine est dessinée seulement si sa porte est ouverte et dans
+## le champ de vision (ou si on est tout près de la porte). Une salle vue à
+## travers deux portes ouvertes aussi. Dehors (ruines), on voit par-dessus
+## les murs cassés : tout reste dessiné. Les monstres suivent leur salle.
+func _update_portals() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or _cz < 0:
+		return
+	var eye := cam.global_position
+	var fwd := -cam.global_basis.z
+	var lim := cos(deg_to_rad(PORTAIL_ANGLE))
+	_vue.clear()
+	_vue[_cz] = true
+	var lit := {_cz: true}
+	var front: Array[int] = [_cz]
+	for depth in 3:
+		var nxt: Array[int] = []
+		for zi in front:
+			for di: int in _zones[zi]["doors"]:
+				var nb := _other(di, zi)
+				if _vue.has(nb) or not _loaded.has(nb):
+					continue
+				var open := float(_doors[di]["open"]) > 0.0
+				if open:
+					lit[nb] = true
+				var ruins: bool = _zones[zi]["style"] == "ruines" or _zones[nb]["style"] == "ruines"
+				if ruins or (open and _door_seen(di, eye, fwd, lim)):
+					_vue[nb] = true
+					nxt.append(nb)
+		front = nxt
+	for zi: int in _loaded:
+		var root: Node3D = _loaded[zi]
+		var see: bool = _vue.get(zi, false)
+		if root.visible != see:
+			root.visible = see
+		if root.has_meta("lroot"):
+			var lr: Node3D = root.get_meta("lroot")
+			var on: bool = see or lit.has(zi)
+			if lr.visible != on:
+				lr.visible = on
+	for z in Zombie.active:
+		var zz := zone_index_at(z.global_position)
+		var show: bool = zz < 0 or _vue.get(zz, false)
+		if z.visible != show:
+			z.visible = show
+
+
+func _door_seen(di: int, eye: Vector3, fwd: Vector3, lim: float) -> bool:
+	var d: Dictionary = _doors[di]
+	var hh := DonjonPlan.DOOR_H * 0.5
+	var c: Vector3 = _origin + (d["pos"] as Vector3) + Vector3(0, hh, 0)
+	if Vector2(eye.x - c.x, eye.z - c.z).length() < PORTAIL_PRES:
+		return true
+	var hw := DonjonPlan.DOOR_W * 0.5
+	var side := Vector3(hw, 0, 0) if d["along_x"] else Vector3(0, 0, hw)
+	var up := Vector3(0, hh, 0)
+	for off: Vector3 in [Vector3.ZERO, side + up, side - up, -side + up, -side - up]:
+		if (c + off - eye).normalized().dot(fwd) > lim:
+			return true
+	return false

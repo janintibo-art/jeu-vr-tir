@@ -90,7 +90,11 @@ func _run_jobs() -> void:
 		var job: Dictionary = _jobs.pop_front()
 		var fn: Callable = job["fn"]
 		if fn.is_valid():
+			var t0 := Time.get_ticks_usec()
 			fn.call()
+			var dt := (Time.get_ticks_usec() - t0) / 1000.0
+			if dt > 8.0:
+				print("[Streamer] tâche lente %.1f ms : %s" % [dt, fn.get_method()])
 		jobs_done_total += 1
 		if Time.get_ticks_usec() - start >= budget_us:
 			break

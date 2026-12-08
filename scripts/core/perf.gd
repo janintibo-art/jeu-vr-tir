@@ -24,6 +24,7 @@ var _frames := 0
 var _frames_late := 0
 var _log_timer := 0.0
 var _log_file: FileAccess
+var _pd := 0
 
 # Résolution dynamique dans le casque (voir Qualite.vr_scale).
 var _dyn := false
@@ -96,6 +97,14 @@ func _process(delta: float) -> void:
 	_frames += 1
 	if ms > frame_budget_ms * 1.15:
 		_frames_late += 1
+	# Journal des à-coups (pour trouver ce qui les cause) : image de plus de
+	# 25 ms, et shader préparé en plein jeu (la vitrine doit les éviter).
+	if ms > 25.0 and Engine.get_process_frames() > 30:
+		print("[Perf] à-coup de %.0f ms à %.1f s" % [ms, Time.get_ticks_msec() / 1000.0])
+	var pd := int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW))
+	if pd != _pd:
+		print("[Perf] shader préparé en plein jeu (+%d, total %d) à %.1f s" % [pd - _pd, pd, Time.get_ticks_msec() / 1000.0])
+		_pd = pd
 
 	# Charge mesurée (pour le journal) : le plus lent entre CPU et GPU.
 	# Attention : avec la V-Sync, le temps CPU inclut l'attente de l'écran.

@@ -29,6 +29,8 @@ const ATTACK_RANGE := 1.2
 const GRAVITY := 9.8
 const VIEW_DIST := 40.0
 const NEAR_ANIM := 10.0        # en dessous : animation à chaque image
+const FAR_ANIM := 20.0         # au-delà : une image sur 6 seulement
+const SHADOW_DIST := 12.0      # au-delà, pas d'ombre (un modèle animé de moins à redessiner par lampe)
 const CORPSE_TIME := 4.0       # le corps reste au sol avant de disparaître
 
 ## Les sortes de monstres. Même modèle et mêmes animations (une seule réserve,
@@ -90,6 +92,7 @@ var _model: Node3D
 var _anim: AnimationPlayer
 var _names := {}           # "Walk" -> nom complet dans le fichier
 var _anim_skip := 0
+var _shadow_on := true
 var _anim_acc := 0.0
 var _busy_t := 0.0         # temps restant d'une animation "attaque" ou "touché"
 var _dead_t := -1.0        # >= 0 : il est mort, compte à rebours du corps
@@ -369,6 +372,7 @@ func think() -> void:
 	var to := tp - global_position
 	to.y = 0.0
 	_dist = to.length()
+	_update_shadow()
 	if guide == null:
 		_dir = to / _dist if _dist > 0.01 else Vector3.ZERO
 		return
@@ -583,12 +587,12 @@ func _animate(delta: float) -> void:
 	if _anim == null or _frozen_pose:
 		return
 	_anim_acc += delta
-	if _dist > VIEW_DIST:
-		return                          # invisible : pas d'animation du tout
+	if _dist > VIEW_DIST or not visible:
+		return                          # invisible (loin, ou salle cachée) : pas d'animation du tout
 	if _dist > NEAR_ANIM:
-		_anim_skip = (_anim_skip + 1) % 3
+		_anim_skip = (_anim_skip + 1) % (6 if _dist > FAR_ANIM else 3)
 		if _anim_skip != 0:
-			return                      # loin : une image sur 3
+			return                      # loin : une image sur 3 (très loin : sur 6)
 	_anim.advance(_anim_acc)
 	_anim_acc = 0.0
 
@@ -647,3 +651,31 @@ func _die(pos: Vector3, dir: Vector3) -> void:
 	_rising_t = 0.0
 	var death := "Death2" if _names.has("Death2") and randf() < 0.5 else "Death"
 	_dead_t = _play(death, 1.0) + CORPSE_TIME
+
+
+
+## Au loin, le monstre ne fait plus d'ombre (écart de 2 m pour ne pas clignoter).
+func _update_shadow() -> void:
+	var want := _dist < (SHADOW_DIST if not _shadow_on else SHADOW_DIST + 2.0)
+	if want == _shadow_on:
+		return
+	_shadow_on = want
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for mi in _meshes:
+		mi.cast_shadow = mode
+
+
+## Montre à la vitrine (début de niveau) : un vrai modèle animé (même
+## shader pour toutes les sortes de zombies), le chien, le crachat.
+static func vitrine(v: Vitrine) -> void:
+	if _scene == null:
+		_choose_model()
+	var m := _scene.instantiate() as Node3D
+	for mi: MeshInstance3D in m.find_children("*", "MeshInstance3D", true, false):
+		if _tibo:
+			_apply_tibo_skin(mi)
+		else:
+			_apply_skin(mi)
+	v.modele(m, 1.0 / maxf(_scale, 0.001) * 1.8)
+	var dog := ChienCorps.new()
+	v.modele(dog, 1.2)
