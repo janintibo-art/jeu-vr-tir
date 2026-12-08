@@ -528,3 +528,11 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Fondu : c'est maintenant Donjon qui rouvre l'écran (plus _next_level ni la mort) ; le grand huit rouvre tout de suite.
 - Journal : « [Perf] à-coup de N ms » (image de plus de 25 ms) et « [Perf] shader préparé en plein jeu » pour repérer ce qui reste.
 - Testé dans le cloud : niveaux 1 à 7 en bench sans erreur de script, Gardien tué, photo à travers une porte ouverte (couloir et zombie bien dessinés), dos tourné : salle voisine cachée.
+
+## v30 (2026-12-08) : armes et sang réalistes (choix de Tibo sur carte)
+
+- scripts/world/armes3d.gd (class Armes3D) : modèles fabriqués en code, un maillage par arme (environ 1 000 triangles, 2-3 matières : moins d'appels de dessin qu'avant avec les boîtes séparées). Textures faites en code (grain d'acier, polymère, veines du bois, fer taché de sang séché).
+- Pistolet : carcasse et rail, canon qui dépasse avec son trou noir, pontet, détente courbe, crosse inclinée grenue, talon de chargeur, chien, sûreté, arrêtoir. Culasse à part (rainures de prise, fenêtre d'éjection, mires à points lumineux) : elle recule à chaque tir et reste ouverte quand le chargeur est vide, jusqu'au rechargement. Léger éclat de l'acier pour rester lisible dans le noir. Compteur de balles déplacé au-dessus de la mire arrière.
+- Hache : manche en bois un peu plus épais en haut, poignée en cuir (5 bandes), pommeau en fer, fer « à barbe » plus mince vers le tranchant, œil autour du manche. Point de coup (_edge) recalé sur le nouveau tranchant.
+- Sang (gore.gd) : gouttes allongées alignées sur leur vitesse (au lieu des petits cubes), qui rétrécissent en tombant ; petit nuage de sang fin (5 à 9 quads) ; éclaboussure sur le mur derrière le monstre touché si un mur est à moins de 2,6 m (réserve « splat », 30 au plus, les plus anciennes réutilisées) ; gouttes au sol à côté ; flaque sous un corps qui s'étale en 4 s ; 4 formes de taches. Tout le sang partage le même shader et passe par la vitrine (copie qui émet pour les particules).
+- Testé dans le cloud : niveaux 1 et 3 à 7 en bench sans erreur ; photos en studio des deux armes et en jeu (gouttes, flaque). Shaders préparés en plein jeu au niveau 1 : 2 (6 avant la v29).

@@ -32,36 +32,23 @@ var _cd := 0.0
 var _swing_t := -1.0            # >= 0 : coup animé en cours (écran)
 var _struck := false
 
-static var _mat_wood: StandardMaterial3D
-static var _mat_blade: StandardMaterial3D
 
 
 func _ready() -> void:
-	if _mat_wood == null:
-		_mat_wood = StandardMaterial3D.new()
-		_mat_wood.albedo_color = Color(0.36, 0.23, 0.13)
-		_mat_wood.albedo_texture = Kit.mat_skin.albedo_texture
-		_mat_wood.roughness = 0.8
-		_mat_blade = StandardMaterial3D.new()
-		_mat_blade.albedo_color = Color(0.62, 0.6, 0.58)
-		_mat_blade.metallic = 0.8
-		_mat_blade.roughness = 0.35
-		# Un peu de sang séché sur la lame, et un léger éclat pour la voir dans le noir.
-		_mat_blade.albedo_texture = Kit.mat_skin.albedo_texture
-		_mat_blade.emission_enabled = true
-		_mat_blade.emission = Color(0.07, 0.06, 0.06)
 	# Le manche part de la main vers l'avant et vers le haut ; le tranchant
 	# regarde vers l'avant-bas (le sens du coup).
 	_pivot = Node3D.new()
 	_pivot.rotation.x = 0.9
 	add_child(_pivot)
-	_part(Vector3(0.035, 0.035, 0.56), Vector3(0, 0, -0.21), _mat_wood)               # manche
-	_part(Vector3(0.045, 0.045, 0.06), Vector3(0, 0, 0.05), _mat_wood)                # pommeau
-	_part(Vector3(0.022, 0.2, 0.13), Vector3(0, -0.08, -0.47), _mat_blade)            # fer
-	_part(Vector3(0.012, 0.07, 0.24), Vector3(0, -0.2, -0.47), _mat_blade)            # tranchant
-	_part(Vector3(0.04, 0.05, 0.08), Vector3(0, 0.04, -0.47), _mat_blade)             # talon
+	# Modèle détaillé (v30, armes3d.gd) : manche en bois, poignée en cuir,
+	# fer à barbe avec du sang séché.
+	Armes3D.init()
+	var mi := MeshInstance3D.new()
+	mi.mesh = Armes3D.hache
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_pivot.add_child(mi)
 	_edge = Marker3D.new()
-	_edge.position = Vector3(0, -0.21, -0.47)
+	_edge.position = Vector3(0, -0.235, -0.5)
 	_pivot.add_child(_edge)
 	_mid = Marker3D.new()
 	_mid.position = Vector3(0, -0.05, -0.3)

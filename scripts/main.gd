@@ -214,6 +214,7 @@ func _register_pools() -> void:
 	Pool.register(&"blood_big", func() -> Node: return Gore.make_blood(90, 5.5), 6)
 	Pool.register(&"dust", func() -> Node: return Gore.make_dust(), 10)
 	Pool.register(&"stain", func() -> Node: return Gore.make_stain(), Gore.MAX_STAINS)
+	Pool.register(&"splat", func() -> Node: return Gore.make_splat(), Gore.MAX_SPLATS)
 	Pool.register(&"zombie", func() -> Node: return Zombie.create(), 32)
 	Pool.register(&"crachat", func() -> Node: return Crachat.make(), 8)
 

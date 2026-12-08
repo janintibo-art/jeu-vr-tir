@@ -83,9 +83,20 @@ func copier(n: Node) -> void:
 		if mm and mm.mesh:
 			maillage(mm.mesh, (n as MultiMeshInstance3D).material_override)
 	elif n is CPUParticles3D:
+		# Une vraie copie qui émet (les particules ont leur propre format
+		# de MultiMesh, avec couleurs) ; ses enfants sont copiés avec elle.
 		var p := n as CPUParticles3D
-		if p.mesh:
-			maillage(p.mesh, p.material_override)
+		if p.mesh and not _vus.has(p.mesh):
+			_vus[p.mesh] = true
+			var c := p.duplicate(0) as CPUParticles3D
+			for q: Node in [c] + c.find_children("*", "CPUParticles3D", true, false):
+				var cp := q as CPUParticles3D
+				cp.one_shot = false
+				cp.local_coords = true
+				cp.emitting = true
+			_placer(c, 0.05)
+			add_child(c)
+		return
 	elif n is Label3D or n is Sprite3D:
 		var c := n.duplicate(0) as Node3D
 		_placer(c, 1.0)

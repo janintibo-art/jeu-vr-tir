@@ -16,6 +16,8 @@ var _light: OmniLight3D
 var _flash_t := 0.0
 var _cooldown := 0.0
 var _model: Node3D
+var _slide: MeshInstance3D   # culasse : recule à chaque tir, reste ouverte à vide
+var _slide_z := 0.0
 var ammo := MAG
 var reloading := false
 var _reload_t := 0.0
@@ -28,13 +30,17 @@ var on_empty := Callable()
 func _ready() -> void:
 	_model = Node3D.new()
 	add_child(_model)
-	_part(Vector3(0.04, 0.09, 0.2), Vector3(0, 0, 0), 0.0)        # carcasse
-	_part(Vector3(0.028, 0.028, 0.16), Vector3(0, 0.025, -0.17), 0.0) # canon
-	_part(Vector3(0.035, 0.12, 0.05), Vector3(0, -0.08, 0.06), 0.3)   # crosse
-	# Points de visée lumineux (comme du tritium).
-	_part(Vector3(0.008, 0.008, 0.008), Vector3(0, 0.05, -0.24), 0.0, Kit.mat_sight)
-	_part(Vector3(0.008, 0.008, 0.008), Vector3(-0.012, 0.05, 0.08), 0.0, Kit.mat_sight)
-	_part(Vector3(0.008, 0.008, 0.008), Vector3(0.012, 0.05, 0.08), 0.0, Kit.mat_sight)
+	# Modèle détaillé (v30, armes3d.gd) : carcasse + crosse + canon, et la
+	# culasse à part (points de visée lumineux comme du tritium).
+	Armes3D.init()
+	var body := MeshInstance3D.new()
+	body.mesh = Armes3D.pistolet
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_model.add_child(body)
+	_slide = MeshInstance3D.new()
+	_slide.mesh = Armes3D.culasse
+	_slide.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_model.add_child(_slide)
 
 	# Compteur de balles à l'arrière, au-dessus de la crosse (face au tireur).
 	_count = Label3D.new()
@@ -42,7 +48,7 @@ func _ready() -> void:
 	_count.pixel_size = 0.0005
 	_count.outline_size = 4
 	_count.modulate = Color(0.55, 1.0, 0.6)
-	_count.position = Vector3(0, 0.075, 0.1)
+	_count.position = Vector3(0, 0.082, 0.075)
 	_model.add_child(_count)
 	_update_count()
 
@@ -97,7 +103,11 @@ func _process(delta: float) -> void:
 			ammo = MAG
 			_model.rotation.z = 0.0
 			Sons.play(&"ricochet", global_position, -10.0, 0.2)
-	else:
+	# Culasse : revient vite en place, sauf à vide (elle reste ouverte).
+	var want := 0.035 if ammo <= 0 and not reloading else 0.0
+	_slide_z = want if want > _slide_z else lerpf(_slide_z, want, 30.0 * delta)
+	_slide.position.z = _slide_z
+	if not reloading:
 		# Le recul revient doucement.
 		_model.rotation.x = lerpf(_model.rotation.x, 0.0, 12.0 * delta)
 		_model.position.z = lerpf(_model.position.z, 0.0, 12.0 * delta)
@@ -147,6 +157,7 @@ func fire() -> bool:
 	_light.visible = true
 	_flash.rotation.z = randf() * TAU
 	_flash_t = 0.05
+	_slide_z = 0.035
 	_model.rotation.x = 0.25
 	_model.position.z = 0.04
 
