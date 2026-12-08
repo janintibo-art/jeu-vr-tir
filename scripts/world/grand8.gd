@@ -184,7 +184,7 @@ func setup(d: Donjon, p: Player, is_vr: bool, is_bench: bool) -> void:
 	# On attend que les monstres soient prêts dans la réserve (sinon ils
 	# seraient fabriqués en pleine course : à-coups).
 	var wait := 0.0
-	while is_inside_tree() and Pool.free_count(&"zombie") < MAX_ZOMBIES and wait < 6.0:
+	while is_inside_tree() and Pool.free_count(&"zombie") < MAX_ZOMBIES + 6 and wait < 15.0:
 		await get_tree().process_frame
 		wait += get_process_delta_time()
 	if not is_inside_tree() or fige:
@@ -407,7 +407,9 @@ func _process(delta: float) -> void:
 	if _pts.is_empty():
 		return
 	_stream_chunks()
-	_spawn_events()
+	# Pas de monstre avant le départ : la réserve n'est peut-être pas prête (v31).
+	if _started:
+		_spawn_events()
 	_tidy_zombies()
 	_update_theme(delta)
 	_counter.text = "MONSTRES VAINCUS\n%d" % kills
@@ -1075,3 +1077,19 @@ void fragment() {
 	q.position = Vector3(0, 0, -0.12)
 	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	player.head.add_child(q)
+
+
+
+## Montre à la vitrine (début du niveau, écran noir) tout ce que le trajet
+## dessinera : matières de tous les décors, meubles, arbres, lampes, et le
+## wagon avec les premiers morceaux de rail (v31).
+func vitrine(v: Vitrine) -> void:
+	for m: Material in _mats.values():
+		v.matiere(m)
+	v.maillage(Asile.meshes.get("lits"))
+	v.maillage(Labo.meshes.get("cuves"))
+	v.maillage(Nature.mesh_trunk)
+	v.maillage(Nature.mesh_crown)
+	v.maillage(Kit.mesh_lamp, Asile.mat_neon)
+	v.maillage(Kit.mesh_lamp, Kit.mat_lamp)
+	v.copier(self)

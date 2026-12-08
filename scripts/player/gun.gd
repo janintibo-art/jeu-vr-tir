@@ -41,6 +41,17 @@ func _ready() -> void:
 	_slide.mesh = Armes3D.culasse
 	_slide.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_model.add_child(_slide)
+	# Petite lumière douce au-dessus de l'arme (v31) : sans elle, le pistolet
+	# n'était qu'une silhouette noire dans les caves. Portée 45 cm : elle
+	# n'éclaire que l'arme et la main, sans ombre (presque gratuit).
+	var glow := OmniLight3D.new()
+	glow.position = Vector3(0.07, 0.13, 0.1)
+	glow.omni_range = 0.45
+	glow.light_energy = 0.45
+	glow.light_color = Color(0.85, 0.82, 0.78)
+	glow.shadow_enabled = false
+	glow.light_specular = 0.6
+	_model.add_child(glow)
 
 	# Compteur de balles à l'arrière, au-dessus de la crosse (face au tireur).
 	_count = Label3D.new()

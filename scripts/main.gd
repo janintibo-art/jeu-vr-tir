@@ -13,6 +13,11 @@ extends Node3D
 ##   --qualite=N      qualité graphique 0 à 3 (basse, moyenne, haute, ultra)
 ##   --propre         cache la petite montre de mesure (pour de belles photos / vidéos)
 ##   --couloir        ancien couloir sans fin du prototype (au lieu du donjon)
+##   --testeur        mode testeur : vie illimitée, tous les niveaux dans le menu,
+##                    la sauvegarde n'est pas touchée
+##   --zone=X         (avec --niveau=N) commence dans la salle X (lettre du plan
+##                    ou début du nom, ex. --zone=F ou --zone=morgue)
+##   --journal        écrit toutes les 5 s où est le joueur (pour les comptes rendus VR)
 ## Exemple : Godot.exe --path . -- --capture --dossier=C:\photos
 
 const THINK_PER_TICK := 4    # nombre de zombies qui "réfléchissent" par image physique
@@ -29,6 +34,7 @@ var _photo_dir := "user://captures"
 var _photos_left := 4
 var menu: Menu
 var _playing := false
+var _testeur_lance := false   # lancé avec --testeur : on reste en mode testeur
 
 
 func _ready() -> void:
@@ -36,6 +42,7 @@ func _ready() -> void:
 	bench = args.has("--bench")
 	capture = args.has("--capture")
 	var start_level := -1
+	var start_zone := ""
 	var bench_s := 40.0
 	for a in args:
 		if a.begins_with("--dossier="):
@@ -46,9 +53,16 @@ func _ready() -> void:
 			bench_s = a.trim_prefix("--duree=").to_float()
 		elif a.begins_with("--photos="):
 			_photos_left = a.trim_prefix("--photos=").to_int()
-	Sauvegarde.actif = not (bench or capture)
-	if Sauvegarde.actif:
+		elif a.begins_with("--zone="):
+			start_zone = a.trim_prefix("--zone=").trim_prefix("\"").trim_suffix("\"")
+	var testeur := args.has("--testeur")
+	_testeur_lance = testeur
+	Sauvegarde.actif = not (bench or capture or testeur)
+	if not (bench or capture):
 		Sauvegarde.charger()
+	if testeur:
+		Sauvegarde.max_niveau = 99     # tous les niveaux dans « Choisir un niveau »
+		print("[Main] Mode testeur : vie illimitée, sauvegarde non modifiée.")
 	Kit.init()
 	Qualite.init()
 	_setup_xr()
@@ -58,12 +72,19 @@ func _ready() -> void:
 		var sc: Array = Qualite.vr_scale()
 		Perf.enable_dynamic_scale(sc[0], sc[1], sc[2])
 	_register_pools()
+	Rapport.info("Casque VR", "oui" if vr else "non (écran)")
+	Rapport.info("Qualité", Qualite.NOMS[Qualite.niveau])
+	Rapport.info("Cible", "%d Hz (%.1f ms par image)" % [int(Perf.target_hz), Perf.frame_budget_ms])
+	Rapport.info("Rendu", str(ProjectSettings.get_setting("rendering/renderer/rendering_method")))
+	Rapport.info("Carte graphique", RenderingServer.get_video_adapter_name())
 
 	player = Player.new()
 	player.name = "Joueur"
 	add_child(player)
 	player.setup(vr, bench or capture)
 	player.mortel = not (bench or capture) or args.has("--mortel")
+	if testeur:
+		player.set_testeur()
 	player.global_position = Vector3(0, 0.05, -2.0)
 	if args.has("--propre"):
 		player.hide_hud()
@@ -80,6 +101,9 @@ func _ready() -> void:
 		add_child(donjon)
 		donjon.player = player
 		donjon.environment = env
+		donjon.journal = args.has("--journal")
+		if start_zone != "" and start_level >= 0:
+			donjon.start_zone = start_zone
 		player.guide = donjon.bench_goal
 		player.on_hand = donjon.enigmes.on_hand
 		player.pause_requested.connect(_on_pause)
@@ -87,6 +111,7 @@ func _ready() -> void:
 		menu.name = "Menu"
 		add_child(menu)
 		menu.setup(player, donjon.level_names())
+		menu.zones_of = donjon.zone_names
 		menu.chosen.connect(_on_menu)
 		if args.has("--menu"):
 			_show_title()           # pour photographier le menu
@@ -121,14 +146,23 @@ func _show_title() -> void:
 	menu.show_main()
 
 
-func _start(index: int) -> void:
+## Retour au jeu normal après le mode testeur : sauvegarde et vraie mort.
+func _mode_normal() -> void:
+	if bench or capture or _testeur_lance:
+		return
+	Sauvegarde.actif = true
+	player.mortel = true
+	player.set_testeur(false)
+
+
+func _start(index: int, zone: int = -1) -> void:
 	get_tree().paused = false
 	menu.close()
 	var glow := get_node_or_null("LueurMenu")
 	if glow:
 		glow.queue_free()
 	_playing = true
-	donjon.start_level(index)
+	donjon.start_level(index, zone)
 
 
 func _on_pause() -> void:
@@ -141,9 +175,19 @@ func _on_pause() -> void:
 func _on_menu(action: String, arg: int) -> void:
 	match action:
 		"continuer", "niveau":
+			_mode_normal()
 			_start(arg)
 		"nouvelle":
+			_mode_normal()
 			_start(0)
+		"testeur":
+			Rapport.evenement("MODE TESTEUR, vie illimitée : %s" % ("oui" if Menu.testeur_vie else "non"))
+			# Mode testeur : rien n'est sauvegardé, vie illimitée si choisie.
+			Sauvegarde.actif = false
+			player.mortel = not Menu.testeur_vie
+			player.set_testeur(Menu.testeur_vie)
+			var z := arg % 100
+			_start(int(arg / 100.0), -1 if z == 99 else z)
 		"reprendre":
 			menu.close()
 			get_tree().paused = false
@@ -215,7 +259,7 @@ func _register_pools() -> void:
 	Pool.register(&"dust", func() -> Node: return Gore.make_dust(), 10)
 	Pool.register(&"stain", func() -> Node: return Gore.make_stain(), Gore.MAX_STAINS)
 	Pool.register(&"splat", func() -> Node: return Gore.make_splat(), Gore.MAX_SPLATS)
-	Pool.register(&"zombie", func() -> Node: return Zombie.create(), 32)
+	Pool.register(&"zombie", func() -> Node: return Zombie.create(), 40)
 	Pool.register(&"crachat", func() -> Node: return Crachat.make(), 8)
 
 

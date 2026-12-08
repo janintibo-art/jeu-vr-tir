@@ -74,9 +74,12 @@ var _check_t := 0.0
 var _outside: Node3D         # dehors : forêt lointaine + soleil (un niveau "dehors" seulement)
 var _env_default := {}       # réglages de l'ambiance des caves, remis en quittant le dehors
 var portails := true         # false avec --sans_portails (pour comparer)
+var journal := false         # --journal : position du joueur toutes les 5 s (comme en mode test)
+var start_zone := ""         # --zone=X : salle de départ du premier niveau lancé (mode testeur)
 var _vue := {}               # zone -> dessinée cette image ?
 var _start_token := 0        # change à chaque lancement de niveau
 var _preparing := false      # vitrine en cours
+var _depart := Vector3.ZERO  # point de départ du niveau (ou de la zone choisie en mode testeur)
 
 # Ressources partagées par toutes les salles.
 static var _door_panel: BoxMesh
@@ -174,7 +177,8 @@ static func _init_shared() -> void:
 
 ## Lance un niveau (0, 1 ou 2). Le joueur reste figé jusqu'à ce que la
 ## première salle soit construite.
-func start_level(index: int) -> void:
+## zone >= 0 (mode testeur) : on commence au milieu de cette zone.
+func start_level(index: int, zone: int = -1) -> void:
 	_unload_all()
 	_boss_state = {}
 	_start_token += 1
@@ -190,7 +194,7 @@ func start_level(index: int) -> void:
 	_origin = Vector3(LEVEL_SPACING * level, 0, 0)
 	if _lv.get("rail", false):
 		_start_rail()
-		player.fade(0.0, 0.8)
+		_preparer_rail()
 		return
 	_load_level()
 	_setup_level_materials()
@@ -199,15 +203,51 @@ func start_level(index: int) -> void:
 			(m as BaseMaterial3D).texture_filter = Qualite.texture_filter()
 	Zombie.run_chance = float(_lv.get("coureurs", 0.15))
 	_setup_sky()
-	var start: Vector3 = _origin + (_lv["depart"] as Vector3)
+	# Départ : celui du plan, ou (mode testeur) une salle choisie dans le
+	# menu (zone) ou par --zone=X (start_zone, premier niveau lancé seulement).
+	_depart = _lv["depart"]
+	var look := 0.0
+	var which := start_zone
+	if zone >= 0 and zone < _zones.size():
+		which = String(_zones[zone]["id"])
+	if which != "":
+		start_zone = ""
+		var r := _zone_start(which)
+		if not r.is_empty():
+			_depart = r[0]
+			look = r[1]
+	var start: Vector3 = _origin + _depart
 	player.frozen = true
 	player.velocity = Vector3.ZERO
 	player.global_position = start + Vector3(0, 0.05, 0)
-	player.rotation = Vector3.ZERO
+	player.rotation = Vector3(0, look, 0)
 	_cz = zone_index_at(player.global_position)
 	_waiting_start = true
 	_exit_open = false
 	print("[Donjon] %s : %d zones, %d portes." % [_lv["nom"], _zones.size(), _doors.size()])
+
+
+## Mode testeur : point de départ dans la salle "which" (lettre du plan ou
+## début du nom). On se place 1,2 m à l'intérieur de sa première porte (un
+## passage toujours libre), tourné vers le milieu de la salle.
+## Renvoie [position locale, angle] ou [] si la salle n'existe pas.
+func _zone_start(which: String) -> Array:
+	var w := which.strip_edges().to_lower()
+	for zn: Dictionary in _zones:
+		if String(zn["id"]).to_lower() != w and not String(zn["nom"]).to_lower().begins_with(w):
+			continue
+		var center := Vector3((zn["x0"] + zn["x1"]) * 0.5, 0, (zn["z0"] + zn["z1"]) * 0.5)
+		var p := center
+		var doors: Array = zn["doors"]
+		if not doors.is_empty():
+			var dp: Vector3 = _doors[doors[0]]["pos"]
+			p = dp + (center - dp).normalized() * 1.2
+		var to := center - p
+		var look := atan2(-to.x, -to.z) if to.length() > 0.1 else 0.0
+		print("[Donjon] Mode testeur : départ dans « %s »." % zn["nom"])
+		return [p, look]
+	push_warning("[Donjon] Salle « %s » introuvable dans %s : départ normal." % [which, _lv["nom"]])
+	return []
 
 
 ## Lit le plan du niveau : zones, portes, et pour chaque paire de zones,
@@ -579,6 +619,7 @@ func _process(delta: float) -> void:
 	if pz >= 0 and pz != _cz:
 		_cz = pz
 		_zone_time = 0.0
+		Rapport.lieu(String(_lv["nom"]), String(_zones[pz]["nom"]))
 		_on_enter_zone(pz)
 	if _cz < 0:
 		return
@@ -594,7 +635,7 @@ func _process(delta: float) -> void:
 		_update_portals()
 	if _waiting_start and _is_built(_cz) and not _busy and not _preparing:
 		_preparer_niveau()
-	if player.bench:
+	if player.bench or journal:
 		_log_t -= delta
 		if _log_t <= 0.0:
 			_log_t = 5.0
@@ -815,6 +856,17 @@ func _boss_alive() -> bool:
 
 
 ## Noms des niveaux (pour le menu).
+## Noms des zones d'un niveau, dans l'ordre (mode testeur). Vide : grand huit.
+func zone_names(index: int) -> Array:
+	var out := []
+	var lv: Dictionary = _levels[index]
+	if lv.get("rail", false):
+		return out
+	for id: String in lv["zones"]:
+		out.append(String(lv["zones"][id]["nom"]))
+	return out
+
+
 func level_names() -> Array:
 	var out := []
 	for lv: Dictionary in _levels:
@@ -882,8 +934,8 @@ func _request_zone(zi: int, prio: int) -> void:
 	if _exit["zone"] == zi:
 		(inp["keep"] as Array).append(_exit["pos"])
 		inp["exit"] = _exit["pos"]
-	if zi == zone_index_at(_origin + (_lv["depart"] as Vector3)):
-		(inp["keep"] as Array).append(_lv["depart"])
+	if zi == zone_index_at(_origin + _depart):
+		(inp["keep"] as Array).append(_depart)
 	(inp["keep"] as Array).append_array(enigmes.keep_points(zi))
 	var data := {}
 	Streamer.run_in_thread(DonjonBuilder.plan.bind(inp, data), _on_planned.bind(zi, _serial, data, prio))
@@ -1261,6 +1313,7 @@ func _start_rail() -> void:
 	_doors.clear()
 	_setup_sky()
 	print("[Donjon] %s : le grand huit." % _lv["nom"])
+	Rapport.lieu(String(_lv["nom"]), "wagon")
 	player.message(_lv["nom"], 3.0)
 	_rail = Grand8.new()
 	_rail.name = "GrandHuit"
@@ -1366,7 +1419,35 @@ func _preparer_niveau() -> void:
 	player.message(_lv["nom"], 4.0)
 	level_started.emit(level)
 	print("[Donjon] Première salle prête, le joueur peut bouger.")
+	Rapport.lieu(String(_lv["nom"]), String(_zones[_cz]["nom"]))
 	player.fade(0.0, 0.6)
+
+
+## Grand huit (v31) : lui aussi a sa vitrine, derrière le noir.
+func _preparer_rail() -> void:
+	var token := _start_token
+	var t0 := Time.get_ticks_msec()
+	while not Pool.pret() and Time.get_ticks_msec() - t0 < 4000:
+		await get_tree().process_frame
+	if token != _start_token or _rail == null:
+		return
+	var v := Vitrine.creer(player.head)
+	_rail.vitrine(v)
+	for m: Material in [Kit.mat_blood, Kit.mat_flesh, Kit.mat_gore, Kit.mat_metal, Kit.mat_flash]:
+		v.matiere(m)
+	for kind: StringName in Pool.sortes():
+		if kind != &"zombie" and Pool.exemple(kind):
+			v.copier(Pool.exemple(kind))
+	v.copier(player)
+	Zombie.vitrine(v)
+	for i in Vitrine.IMAGES:
+		await get_tree().process_frame
+	var n := v.compte()
+	v.queue_free()
+	if token != _start_token:
+		return
+	print("[Donjon] Vitrine du grand huit : %d objets, prêt en %d ms." % [n, Time.get_ticks_msec() - t0])
+	player.fade(0.0, 0.8)
 
 
 ## Tout ce que ce niveau peut dessiner.

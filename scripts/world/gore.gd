@@ -62,8 +62,10 @@ static func init() -> void:
 static func blood(pos: Vector3, dir: Vector3, big: bool) -> void:
 	var p := Pool.take(&"blood_big" if big else &"blood_small") as CPUParticles3D
 	p.global_position = pos
-	# Le sang gicle vers le tireur et un peu vers le haut.
-	p.direction = (-dir + Vector3.UP * 0.4).normalized()
+	# Le sang gicle surtout vers l'arrière du monstre (là où la balle ressort)
+	# et un peu vers le haut : plus jamais de goutte collée devant les yeux
+	# (v31). Les éclaboussures au visage, c'est sang_visage.gd.
+	p.direction = (dir * 0.8 + Vector3.UP * 0.35).normalized() if dir.length() > 0.1 else Vector3.UP
 	p.restart()
 	var mist := p.get_node_or_null("Brume") as CPUParticles3D
 	if mist:

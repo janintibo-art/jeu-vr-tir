@@ -19,6 +19,10 @@ const DIST := 1.4            # distance devant les yeux
 
 var player: Player
 var level_names: Array = []
+## Mode testeur (v31) : vie illimitée (ou pas), départ dans n'importe quelle
+## salle de n'importe quel niveau. zones_of(niveau) -> noms des salles.
+static var testeur_vie := true
+var zones_of := Callable()
 
 var _panel: MeshInstance3D
 var _title: Label3D
@@ -134,6 +138,7 @@ func show_main() -> void:
 	if Sauvegarde.max_niveau > 0:
 		rows.append(["Choisir un niveau", "page_niveaux", 0])
 	rows.append(["Qualité : %s" % Qualite.NOMS[_quality()], "qualite", 0])
+	rows.append(["Mode testeur", "page_testeur", 0])
 	rows.append(["Quitter", "quitter", 0])
 	var sub := "Monstres tués : %d    Morts : %d" % [Sauvegarde.tues, Sauvegarde.morts] if Sauvegarde.existe else ("Viser et appuyer sur la gâchette" if player.vr else "Clic gauche pour choisir")
 	_open("main", "CHARNIER", sub, rows)
@@ -143,6 +148,7 @@ func show_pause() -> void:
 	_open("pause", "PAUSE", _short(Sauvegarde.niveau), [
 		["Reprendre", "reprendre", 0],
 		["Recommencer le niveau", "recommencer", 0],
+		["Mode testeur (changer de salle)", "page_testeur", 0],
 		["Menu principal", "page_main", 0],
 		["Quitter", "quitter", 0],
 	])
@@ -154,6 +160,25 @@ func _show_levels() -> void:
 		rows.append([String(level_names[i]), "niveau", i])
 	rows.append(["Retour", "page_main", 0])
 	_open("niveaux", "CHOISIR UN NIVEAU", "Les niveaux déjà atteints", rows)
+
+
+func _show_testeur() -> void:
+	var rows := [["Vie illimitée : %s" % ("OUI" if testeur_vie else "NON"), "testeur_vie", 0]]
+	for i in level_names.size():
+		rows.append([String(level_names[i]), "page_zones", i])
+	rows.append(["Retour", "page_main", 0])
+	_open("testeur", "MODE TESTEUR", "Choisis le niveau, puis la salle de départ", rows)
+
+
+func _show_zones(lv: int) -> void:
+	var rows := []
+	var names: Array = zones_of.call(lv) if zones_of.is_valid() else []
+	if names.is_empty():
+		rows.append(["Départ", "testeur", lv * 100 + 99])
+	for z in names.size():
+		rows.append([String(names[z]), "testeur", lv * 100 + z])
+	rows.append(["Retour", "page_testeur", 0])
+	_open("zones", _short(lv).to_upper(), "Où commencer ?", rows)
 
 
 func _short(i: int) -> String:
@@ -338,7 +363,7 @@ func _click() -> void:
 		return
 	var it: Dictionary = _items[_hover]
 	var act := String(it["action"])
-	if act in ["continuer", "nouvelle", "niveau", "recommencer"]:
+	if act in ["continuer", "nouvelle", "niveau", "recommencer", "testeur"]:
 		_bruit(&"cri", 1.5, 2.0)              # on y va...
 	else:
 		Sons.play(&"chair", global_position, -6.0, 0.2)
@@ -347,6 +372,13 @@ func _click() -> void:
 			_show_levels()
 		"page_main":
 			show_main()
+		"page_testeur":
+			_show_testeur()
+		"page_zones":
+			_show_zones(int(it["arg"]))
+		"testeur_vie":
+			testeur_vie = not testeur_vie
+			_show_testeur()
 		"qualite":
 			Sauvegarde.qualite = (_quality() + 1) % 4
 			Sauvegarde.ecrire()

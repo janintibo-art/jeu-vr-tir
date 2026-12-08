@@ -7,7 +7,8 @@ extends Node
 ## être résolues pour qu'elle s'ouvre (voir donjon_plan.gd).
 ##
 ## Prendre / utiliser :
-##  - VR : approcher la main et serrer la gâchette de saisie (grip).
+##  - VR : approcher la main et serrer la gâchette de saisie (grip). Pour une
+##    clé ou une pierre au sol, on peut aussi la viser avec la manette (3 m) : elle vole jusqu'à la main.
 ##    Relâcher pour poser l'objet tenu.
 ##  - Écran : viser et appuyer sur E (E encore pour poser).
 ##
@@ -18,8 +19,9 @@ extends Node
 ##  - Les objets n'ont pas de physique : on les pose au sol avec un seul rayon.
 ##  - Matériaux et formes partagés, créés une seule fois.
 
-const GRAB_VR := 0.32          # distance main-objet pour le saisir (VR)
+const GRAB_VR := 0.45          # distance main-objet pour le saisir (VR)
 const USE_VR := 0.45           # distance main-levier / main-symbole (VR)
+const POINT_VR := 3.0          # VR : viser un objet au sol et serrer : il vole jusqu'à la main (3 m)
 const REACH_SCREEN := 2.6      # portée de la touche E (écran)
 const KEY_DOOR_DIST := 2.4     # la clé ouvre la porte quand on s'en approche
 const PLATE_HALF := 0.6
@@ -31,6 +33,8 @@ var state := {}       # id -> état (levier : bool ; clé : "utilisee" ; symbole
 var items := {}       # id -> {"zone": int, "pos": Vector3 local, "node": Node3D}
 var held_id := ""
 var held_hand: Node3D
+var _pulling := false          # un objet vole vers la main
+var _drop_after := false       # la main a été relâchée pendant le vol
 var _nodes := {}      # id -> Node3D construit (levier, dalle, symboles, fresque)
 var _solved_msg := {}
 
@@ -440,6 +444,9 @@ static func _part(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) ->
 ## Appelé par le joueur. action : "press" / "release" (VR), "toggle" (touche E).
 func on_hand(action: String, hand: Node3D, vr: bool) -> void:
 	if action == "release":
+		if _pulling and held_hand == hand:
+			_drop_after = true
+			return
 		if held_id != "" and held_hand == hand:
 			_drop()
 		return
@@ -449,12 +456,22 @@ func on_hand(action: String, hand: Node3D, vr: bool) -> void:
 	if held_id != "":
 		return                         # l'autre main est déjà occupée
 	var t := _find(hand, vr)
+	if t.is_empty() and vr:
+		# Rien sous la main : on peut aussi viser un objet au sol avec la
+		# manette et serrer (sinon il faut se baisser jusqu'au sol en vrai).
+		t = _find_pointed_item(hand)
 	if t.is_empty():
+		if vr:
+			_log_missed_grab(hand)
 		return
 	match String(t["kind"]):
 		"levier": _pull(t["id"])
 		"symbole": _turn(t["id"], t["i"])
-		"objet": _grab(t["id"], hand, vr)
+		"objet":
+			if t.get("pull", false):
+				_pull_to_hand(t["id"], hand)
+			else:
+				_grab(t["id"], hand, vr)
 
 
 ## Ce que la main (VR) ou le regard (écran) peut attraper.
@@ -499,6 +516,47 @@ func _find(hand: Node3D, vr: bool) -> Dictionary:
 	return best
 
 
+## VR : l'objet (clé, pierre) visé par la manette, jusqu'à POINT_VR mètres,
+## s'il n'y a pas de mur entre les deux.
+func _find_pointed_item(hand: Node3D) -> Dictionary:
+	var o := hand.global_position
+	var dir := -hand.global_basis.z
+	var best := {}
+	var best_s := INF
+	for id: String in items:
+		var n: Node3D = items[id]["node"]
+		if n == null or not is_instance_valid(n) or id == held_id:
+			continue
+		var p := n.global_position
+		var t := (p - o).dot(dir)
+		if t <= 0.0 or t > POINT_VR:
+			continue
+		var perp := (p - (o + dir * t)).length()
+		if perp > 0.25 + t * 0.08:       # un peu plus large de loin
+			continue
+		var q := PhysicsRayQueryParameters3D.create(o, p + Vector3.UP * 0.1, 1)
+		if not hand.get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			continue
+		var s := perp + t * 0.05
+		if s < best_s:
+			best_s = s
+			best = {"kind": "objet", "id": id, "pos": p, "r": POINT_VR, "pull": true}
+	return best
+
+
+## Journal (compte rendu VR) : saisie ratée près d'un objet.
+func _log_missed_grab(hand: Node3D) -> void:
+	var o := hand.global_position
+	for id: String in items:
+		var n: Node3D = items[id]["node"]
+		if n == null or not is_instance_valid(n) or id == held_id:
+			continue
+		var d := o.distance_to(n.global_position)
+		if d < 4.0:
+			print("[Enigmes] saisie ratée : %s à %.2f m de la main (main à %.2f m du sol, objet à %.2f m)"
+				% [id, d, o.y - donjon._origin.y, n.global_position.y - donjon._origin.y])
+
+
 func _pull(id: String) -> void:
 	var node: Node3D = _nodes.get(id)
 	if state[id]:
@@ -528,6 +586,29 @@ func _turn(id: String, i: int) -> void:
 	if verrou_ok(id):
 		_say(defs[id].get("message", "Les signes s'illuminent."))
 		_check_solved_doors()
+
+
+## L'objet visé vole jusqu'à la main (0,2 s), puis elle le prend.
+func _pull_to_hand(id: String, hand: Node3D) -> void:
+	var n: Node3D = items[id]["node"]
+	held_id = id                     # réservé : l'autre main ne peut pas le prendre
+	held_hand = hand
+	_pulling = true
+	_drop_after = false
+	Sons.play(&"ricochet", n.global_position, -12.0, 0.3)
+	if hand.has_method("trigger_haptic_pulse"):
+		hand.call("trigger_haptic_pulse", &"haptic", 0.0, 0.5, 0.1, 0.0)
+	var tw := create_tween()
+	tw.tween_method(func(k: float) -> void:
+		if is_instance_valid(n) and is_instance_valid(hand):
+			n.global_position = n.global_position.lerp(hand.global_position, k), 0.0, 1.0, 0.22)
+	await tw.finished
+	_pulling = false
+	held_id = ""
+	if is_instance_valid(n) and is_instance_valid(hand) and items.has(id):
+		_grab(id, hand, true)
+		if _drop_after:
+			_drop()
 
 
 func _grab(id: String, hand: Node3D, vr: bool) -> void:

@@ -10,6 +10,7 @@ extends Node
 const MIN_BUILD_MS := 0.5
 const MAX_BUILD_MS := 4.0
 const LOG_EVERY_S := 5.0
+const GPU_EVERY := 15         # lecture du temps GPU toutes les N images (elle coûte cher)
 
 var is_quest := false
 var target_hz := 90.0
@@ -25,6 +26,7 @@ var _frames_late := 0
 var _log_timer := 0.0
 var _log_file: FileAccess
 var _pd := 0
+var _rapport_n := 0
 
 # Résolution dynamique dans le casque (voir Qualite.vr_scale).
 var _dyn := false
@@ -47,6 +49,7 @@ func _ready() -> void:
 	if _log_file:
 		_log_file.store_line("temps_s;moy_ms;charge_ms;gpu_ms;pire_ms;images_en_retard_pct;budget_construction_ms;draw_calls;objets;fps")
 	print("[Perf] Journal : ", ProjectSettings.globalize_path(dir))
+	Rapport.init()
 
 
 func set_target_hz(hz: float) -> void:
@@ -101,9 +104,11 @@ func _process(delta: float) -> void:
 	# 25 ms, et shader préparé en plein jeu (la vitrine doit les éviter).
 	if ms > 25.0 and Engine.get_process_frames() > 30:
 		print("[Perf] à-coup de %.0f ms à %.1f s" % [ms, Time.get_ticks_msec() / 1000.0])
+		Rapport.acoup(ms)
 	var pd := int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW))
 	if pd != _pd:
 		print("[Perf] shader préparé en plein jeu (+%d, total %d) à %.1f s" % [pd - _pd, pd, Time.get_ticks_msec() / 1000.0])
+		Rapport.shader(pd - _pd)
 		_pd = pd
 
 	# Charge mesurée (pour le journal) : le plus lent entre CPU et GPU.
@@ -111,9 +116,12 @@ func _process(delta: float) -> void:
 	var vp := get_viewport().get_viewport_rid()
 	var cpu := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 	cpu += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
-	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(vp)
-	_gpu_ms = lerpf(_gpu_ms, gpu, 0.05)
-	_load_ms = lerpf(_load_ms, maxf(cpu, gpu), 0.05)
+	# Lire le temps GPU force le moteur à attendre la carte graphique
+	# (surtout avec --render-thread separate, utilisé en VR) : une image sur 15.
+	if Engine.get_process_frames() % GPU_EVERY == 0:
+		var gpu := RenderingServer.viewport_get_measured_render_time_gpu(vp)
+		_gpu_ms = lerpf(_gpu_ms, gpu, 0.5)
+	_load_ms = lerpf(_load_ms, maxf(cpu, _gpu_ms), 0.05)
 
 	# Réglage automatique du budget de construction, d'après les images en
 	# retard : une image en retard = on construit nettement moins ; sinon on
@@ -126,11 +134,15 @@ func _process(delta: float) -> void:
 
 	if _dyn:
 		_update_scale(delta, ms > frame_budget_ms * 1.15)
+	Rapport.image(ms, _gpu_ms, frame_budget_ms)
 
 	_log_timer += delta
 	if _log_timer >= LOG_EVERY_S:
 		_write_log()
 		_log_timer = 0.0
+		_rapport_n += 1
+		if _rapport_n % 6 == 0:
+			Rapport.ecrire()
 		_worst_ms = 0.0
 		_frames = 0
 		_frames_late = 0
@@ -149,3 +161,12 @@ func _write_log() -> void:
 		_log_file.store_line("%.0f;%.2f;%.2f;%.2f;%.2f;%.1f;%.2f;%d;%d;%d"
 			% [t, _avg_ms, _load_ms, _gpu_ms, _worst_ms, late_pct, build_budget_ms, draws, objs, fps])
 		_log_file.flush()
+
+
+func _exit_tree() -> void:
+	Rapport.ecrire()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		Rapport.ecrire()
