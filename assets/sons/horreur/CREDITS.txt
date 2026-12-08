@@ -1,0 +1,18 @@
+Sons d'horreur - tous sous licence CC0 1.0 (domaine public), source OpenGameArt.org.
+Traitement : passage choisi, silences coupés, volume homogène (~-14 dBFS RMS, pic -1 dBFS), mono 44,1 kHz 16 bits ; ambiances en .ogg bouclables.
+
+cri_humain_1.wav : "Horror scream1" par Vinrax - https://opengameart.org/content/horror-scream1 - CC0 1.0
+cri_humain_2.wav : "High pitch scream sounds(2)" par pauliuw - https://opengameart.org/content/high-pitch-scream-sounds2 - CC0 1.0
+cri_humain_3.wav : "grunts of male death and pain" par thebardofblasphemy - https://opengameart.org/content/grunts-male-death-and-pain - CC0 1.0
+cri_humain_4.wav : "Female Hurt Grunts & Groans" par Nocturnal_Vanguard - https://opengameart.org/content/female-hurt-grunts-groans - CC0 1.0
+hurlement_1.wav : "CC0 Deep Monster Roar" par trazzz123 - https://opengameart.org/content/cc0-deep-monster-roar - CC0 1.0
+hurlement_2.wav : "Big scary troll sounds" par Darsycho - https://opengameart.org/content/big-scary-troll-sounds - CC0 1.0
+hurlement_3.wav : "Ghost Monster Voice Moaning & Growling" par qubodup - https://opengameart.org/content/ghost-monster-voice-moaning-growling - CC0 1.0
+hurlement_4.wav : "80 CC0 creture SFX #2" par rubberduck - https://opengameart.org/content/80-cc0-creture-sfx-2 - CC0 1.0
+zombie_1.wav : "Zombie moans" par Darsycho - https://opengameart.org/content/zombie-moans - CC0 1.0
+zombie_2.wav : "Zombies Sound Pack" par artisticdude - https://opengameart.org/content/zombies-sound-pack - CC0 1.0
+zombie_3.wav : "Zombies Sound Pack" par artisticdude - https://opengameart.org/content/zombies-sound-pack - CC0 1.0
+chair_os_1.wav : "Deep Bone Crack/Break SFX" par Zane Little Music - https://opengameart.org/content/deep-bone-crackbreak-sfx - CC0 1.0
+chair_os_2.wav : "8 wet squish, slurp impacts" par qubodup - https://opengameart.org/content/8-wet-squish-slurp-impacts - CC0 1.0
+ambiance_menu_1.ogg : "Ambient horror" par techiew - https://opengameart.org/content/ambient-horror - CC0 1.0
+ambiance_menu_2.ogg : "Horror SFX" par TinyWorlds - https://opengameart.org/content/horror-sfx - CC0 1.0

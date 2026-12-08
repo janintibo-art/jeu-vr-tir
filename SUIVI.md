@@ -504,3 +504,10 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Nouveaux sons fabriqués à partir de ceux du jeu (ffmpeg : plus aigus, écho) : cri_1 et cri_2 (Sons "cri"), hurlement (Sons "hurlement").
 - Menu : un cri à l'ouverture du jeu ; des grognements, aboiements et cris autour du joueur, dans le noir, toutes les 5 à 12 s ; petit bruit en survolant une ligne, bruit de chair au clic, hurlement quand on lance une partie. Les sons marchent aussi en pause (Sons tourne jeu figé).
 - Installeur : cri à l'ouverture, grognements sourds en boucle pendant l'installation, hurlement sur la page de fin (et à l'ouverture du désinstalleur). Case « Couper les cris et les bruits » sur la page d'accueil. Fichiers : assets/logo/installeur/accueil.wav, ambiance.wav, fin.wav (joués par Windows avec PlaySound).
+
+## v27 (2026-12-07) : de vrais cris (Tibo trouvait les cris de la v26 peu crédibles)
+
+- 15 sons CC0 d'OpenGameArt téléchargés sur le PC de Tibo (avec son accord), branche sons-horreur, dossier assets/sons/horreur/ avec CREDITS.txt : 4 cris humains, 4 hurlements de monstre, 3 grognements de zombie, 2 os et chair, 2 ambiances bouclables. Les cris fabriqués de la v26 sont retirés.
+- Sons : "cri" = cris humains, "hurlement" = monstres, les 3 zombies s'ajoutent aux grognements du jeu, chair_os_2 aux bruits de chair, "os" = craquement d'os.
+- Menu : ambiance sombre en boucle (ambiance_menu_1, -14 dB, s'éteint en fondu en lançant la partie), rugissement à l'ouverture, cris / hurlements / grognements au hasard autour du joueur, cri en lançant la partie.
+- Installeur : cri humain à l'ouverture, ambiance_menu_2 en boucle (plus basse) pendant l'installation, rugissement à la fin.

@@ -16,16 +16,18 @@ const MUSIC_PATH := "res://assets/sons/musique_ambiance.ogg"
 const MUSIC_DB := -14.0
 const LIBRARY := {
 	&"tir": ["tir"],
-	&"chair": ["chair_1", "chair_2", "chair_3"],
+	&"chair": ["chair_1", "chair_2", "chair_3", "horreur/chair_os_2"],
+	&"os": ["horreur/chair_os_1"],
 	&"ricochet": ["ricochet"],
-	&"grogne": ["grogne_1", "grogne_2", "grogne_3", "grogne_4"],
+	&"grogne": ["grogne_1", "grogne_2", "grogne_3", "grogne_4", "horreur/zombie_1", "horreur/zombie_2", "horreur/zombie_3"],
 	&"mort": ["mort"],
 	&"coup": ["coup"],
 	&"pas": ["pas_1", "pas_2", "pas_3", "pas_4"],
 	&"hache": ["hache"],
 	&"chien": ["chien_1", "chien_2"],
-	&"cri": ["cri_1", "cri_2"],
-	&"hurlement": ["hurlement"],
+	# Vrais cris (CC0, OpenGameArt : voir horreur/CREDITS.txt).
+	&"cri": ["horreur/cri_humain_1", "horreur/cri_humain_2", "horreur/cri_humain_3", "horreur/cri_humain_4"],
+	&"hurlement": ["horreur/hurlement_1", "horreur/hurlement_2", "horreur/hurlement_3", "horreur/hurlement_4"],
 }
 
 var neon_stream: AudioStream

@@ -34,6 +34,7 @@ var _hl: MeshInstance3D
 var _page := ""
 var _bruit_t := 3.0          # prochain bruit de monstre autour du joueur
 var _premier_cri := true
+var _nappe: AudioStreamPlayer   # ambiance sombre en boucle derrière le menu
 
 
 func _init() -> void:
@@ -94,6 +95,15 @@ func setup(p: Player, names: Array) -> void:
 	_laser.top_level = true
 	add_child(_laser)
 	visible = false
+	var ogg: AudioStream = load("res://assets/sons/horreur/ambiance_menu_1.ogg") if ResourceLoader.exists("res://assets/sons/horreur/ambiance_menu_1.ogg") else null
+	if ogg:
+		if ogg is AudioStreamOggVorbis:
+			(ogg as AudioStreamOggVorbis).loop = true
+		_nappe = AudioStreamPlayer.new()
+		_nappe.stream = ogg
+		_nappe.volume_db = -14.0
+		_nappe.bus = &"Musique"
+		add_child(_nappe)
 
 
 func _label(size: int, col: Color) -> Label3D:
@@ -116,7 +126,7 @@ func show_main() -> void:
 	if _premier_cri:
 		# Un cri à l'ouverture du jeu (le temps que les sons soient chargés).
 		_premier_cri = false
-		get_tree().create_timer(0.8).timeout.connect(func() -> void: _bruit(&"cri", 5.0, 0.0))
+		get_tree().create_timer(0.8).timeout.connect(func() -> void: _bruit(&"hurlement", 6.0, 0.0))
 	var rows := []
 	if Sauvegarde.existe:
 		rows.append(["Continuer : %s" % _short(Sauvegarde.niveau), "continuer", Sauvegarde.niveau])
@@ -187,6 +197,9 @@ func _open(page: String, title: String, sub: String, rows: Array) -> void:
 	if not visible:
 		_place()
 	visible = true
+	if _nappe and not _nappe.playing:
+		_nappe.volume_db = -14.0
+		_nappe.play()
 	if player:
 		player.in_menu = true
 		player.show_weapons(false)
@@ -197,6 +210,10 @@ func _open(page: String, title: String, sub: String, rows: Array) -> void:
 
 func close() -> void:
 	visible = false
+	if _nappe and _nappe.playing:
+		var tw := create_tween()
+		tw.tween_property(_nappe, "volume_db", -50.0, 1.5)
+		tw.tween_callback(_nappe.stop)
 	_laser.visible = false
 	if player:
 		player.in_menu = false
@@ -230,7 +247,8 @@ func _process(delta: float) -> void:
 	if _bruit_t <= 0.0:
 		_bruit_t = randf_range(5.0, 12.0)
 		var r := randf()
-		_bruit(&"cri" if r < 0.2 else (&"chien" if r < 0.4 else &"grogne"), randf_range(4.0, 9.0), -4.0)
+		var key: StringName = &"cri" if r < 0.2 else (&"hurlement" if r < 0.4 else (&"chien" if r < 0.5 else &"grogne"))
+		_bruit(key, randf_range(4.0, 9.0), -4.0)
 	var from: Vector3
 	var dir: Vector3
 	if player.vr:
@@ -321,7 +339,7 @@ func _click() -> void:
 	var it: Dictionary = _items[_hover]
 	var act := String(it["action"])
 	if act in ["continuer", "nouvelle", "niveau", "recommencer"]:
-		_bruit(&"hurlement", 1.5, 2.0)        # on y va...
+		_bruit(&"cri", 1.5, 2.0)              # on y va...
 	else:
 		Sons.play(&"chair", global_position, -6.0, 0.2)
 	match String(it["action"]):
