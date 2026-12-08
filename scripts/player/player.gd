@@ -26,6 +26,7 @@ var frozen := true        # immobile tant que le sol n'est pas construit
 var hp := 100
 var dead := false
 var mortel := true         # false en mode test : on ne meurt pas
+var invincible := false    # mode testeur (--testeur) : les coups ne retirent pas de vie
 var in_menu := false       # un menu est ouvert : la gâchette ne tire pas
 var _hp_f := 100.0
 var _since_hurt := 0.0
@@ -237,6 +238,14 @@ func right_hand() -> XRController3D:
 	return _right
 
 
+## Mode testeur : vie illimitée (affiché sur la jauge de vie).
+func set_testeur() -> void:
+	invincible = true
+	mortel = false
+	_life_shown = -1
+	_update_life()
+
+
 ## Cache la montre de mesure (fps, PV...) : pour les photos et vidéos.
 func hide_hud() -> void:
 	_hud.visible = false
@@ -263,6 +272,13 @@ func fade(to: float, seconds: float) -> void:
 
 func hurt(dmg: int) -> void:
 	if dead or in_menu:
+		return
+	if invincible:
+		# Mode testeur : on sent le coup (voile rouge, vibration), sans perdre de vie.
+		_hurt_t = 0.3
+		_hurt.visible = true
+		if vr:
+			_left.trigger_haptic_pulse(&"haptic", 0.0, 0.5, 0.1, 0.0)
 		return
 	_hp_f -= dmg
 	hp = int(ceil(_hp_f))
@@ -306,6 +322,8 @@ func _update_life() -> void:
 	_life_shown = hp
 	var bars := int(ceil(hp / 10.0))
 	_life.text = "VIE " + "|".repeat(bars) + ".".repeat(10 - bars)
+	if invincible:
+		_life.text = "TESTEUR  vie illimitée"
 	_life.modulate = Color(1.0, 0.2, 0.15) if hp <= 30 else (Color(1.0, 0.8, 0.3) if hp <= 60 else Color(0.6, 1.0, 0.6))
 
 

@@ -74,6 +74,8 @@ var _check_t := 0.0
 var _outside: Node3D         # dehors : forêt lointaine + soleil (un niveau "dehors" seulement)
 var _env_default := {}       # réglages de l'ambiance des caves, remis en quittant le dehors
 var portails := true         # false avec --sans_portails (pour comparer)
+var journal := false         # --journal : position du joueur toutes les 5 s (comme en mode test)
+var start_zone := ""         # --zone=X : salle de départ du premier niveau lancé (mode testeur)
 var _vue := {}               # zone -> dessinée cette image ?
 var _start_token := 0        # change à chaque lancement de niveau
 var _preparing := false      # vitrine en cours
@@ -200,14 +202,44 @@ func start_level(index: int) -> void:
 	Zombie.run_chance = float(_lv.get("coureurs", 0.15))
 	_setup_sky()
 	var start: Vector3 = _origin + (_lv["depart"] as Vector3)
+	var look := 0.0
+	if start_zone != "":
+		var r := _zone_start(start_zone)
+		start_zone = ""              # seulement pour le premier niveau lancé
+		if not r.is_empty():
+			start = _origin + (r[0] as Vector3)
+			look = r[1]
 	player.frozen = true
 	player.velocity = Vector3.ZERO
 	player.global_position = start + Vector3(0, 0.05, 0)
-	player.rotation = Vector3.ZERO
+	player.rotation = Vector3(0, look, 0)
 	_cz = zone_index_at(player.global_position)
 	_waiting_start = true
 	_exit_open = false
 	print("[Donjon] %s : %d zones, %d portes." % [_lv["nom"], _zones.size(), _doors.size()])
+
+
+## Mode testeur : point de départ dans la salle "which" (lettre du plan ou
+## début du nom). On se place 1,2 m à l'intérieur de sa première porte (un
+## passage toujours libre), tourné vers le milieu de la salle.
+## Renvoie [position locale, angle] ou [] si la salle n'existe pas.
+func _zone_start(which: String) -> Array:
+	var w := which.strip_edges().to_lower()
+	for zn: Dictionary in _zones:
+		if String(zn["id"]).to_lower() != w and not String(zn["nom"]).to_lower().begins_with(w):
+			continue
+		var center := Vector3((zn["x0"] + zn["x1"]) * 0.5, 0, (zn["z0"] + zn["z1"]) * 0.5)
+		var p := center
+		var doors: Array = zn["doors"]
+		if not doors.is_empty():
+			var dp: Vector3 = _doors[doors[0]]["pos"]
+			p = dp + (center - dp).normalized() * 1.2
+		var to := center - p
+		var look := atan2(-to.x, -to.z) if to.length() > 0.1 else 0.0
+		print("[Donjon] Mode testeur : départ dans « %s »." % zn["nom"])
+		return [p, look]
+	push_warning("[Donjon] Salle « %s » introuvable dans %s : départ normal." % [which, _lv["nom"]])
+	return []
 
 
 ## Lit le plan du niveau : zones, portes, et pour chaque paire de zones,
@@ -594,7 +626,7 @@ func _process(delta: float) -> void:
 		_update_portals()
 	if _waiting_start and _is_built(_cz) and not _busy and not _preparing:
 		_preparer_niveau()
-	if player.bench:
+	if player.bench or journal:
 		_log_t -= delta
 		if _log_t <= 0.0:
 			_log_t = 5.0

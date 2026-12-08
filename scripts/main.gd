@@ -13,6 +13,11 @@ extends Node3D
 ##   --qualite=N      qualité graphique 0 à 3 (basse, moyenne, haute, ultra)
 ##   --propre         cache la petite montre de mesure (pour de belles photos / vidéos)
 ##   --couloir        ancien couloir sans fin du prototype (au lieu du donjon)
+##   --testeur        mode testeur : vie illimitée, tous les niveaux dans le menu,
+##                    la sauvegarde n'est pas touchée
+##   --zone=X         (avec --niveau=N) commence dans la salle X (lettre du plan
+##                    ou début du nom, ex. --zone=F ou --zone=morgue)
+##   --journal        écrit toutes les 5 s où est le joueur (pour les comptes rendus VR)
 ## Exemple : Godot.exe --path . -- --capture --dossier=C:\photos
 
 const THINK_PER_TICK := 4    # nombre de zombies qui "réfléchissent" par image physique
@@ -36,6 +41,7 @@ func _ready() -> void:
 	bench = args.has("--bench")
 	capture = args.has("--capture")
 	var start_level := -1
+	var start_zone := ""
 	var bench_s := 40.0
 	for a in args:
 		if a.begins_with("--dossier="):
@@ -46,9 +52,15 @@ func _ready() -> void:
 			bench_s = a.trim_prefix("--duree=").to_float()
 		elif a.begins_with("--photos="):
 			_photos_left = a.trim_prefix("--photos=").to_int()
-	Sauvegarde.actif = not (bench or capture)
-	if Sauvegarde.actif:
+		elif a.begins_with("--zone="):
+			start_zone = a.trim_prefix("--zone=").trim_prefix("\"").trim_suffix("\"")
+	var testeur := args.has("--testeur")
+	Sauvegarde.actif = not (bench or capture or testeur)
+	if not (bench or capture):
 		Sauvegarde.charger()
+	if testeur:
+		Sauvegarde.max_niveau = 99     # tous les niveaux dans « Choisir un niveau »
+		print("[Main] Mode testeur : vie illimitée, sauvegarde non modifiée.")
 	Kit.init()
 	Qualite.init()
 	_setup_xr()
@@ -64,6 +76,8 @@ func _ready() -> void:
 	add_child(player)
 	player.setup(vr, bench or capture)
 	player.mortel = not (bench or capture) or args.has("--mortel")
+	if testeur:
+		player.set_testeur()
 	player.global_position = Vector3(0, 0.05, -2.0)
 	if args.has("--propre"):
 		player.hide_hud()
@@ -80,6 +94,9 @@ func _ready() -> void:
 		add_child(donjon)
 		donjon.player = player
 		donjon.environment = env
+		donjon.journal = args.has("--journal")
+		if start_zone != "" and start_level >= 0:
+			donjon.start_zone = start_zone
 		player.guide = donjon.bench_goal
 		player.on_hand = donjon.enigmes.on_hand
 		player.pause_requested.connect(_on_pause)

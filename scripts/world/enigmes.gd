@@ -7,7 +7,8 @@ extends Node
 ## être résolues pour qu'elle s'ouvre (voir donjon_plan.gd).
 ##
 ## Prendre / utiliser :
-##  - VR : approcher la main et serrer la gâchette de saisie (grip).
+##  - VR : approcher la main et serrer la gâchette de saisie (grip). Pour une
+##    clé ou une pierre au sol, on peut aussi la viser avec la manette (2,5 m).
 ##    Relâcher pour poser l'objet tenu.
 ##  - Écran : viser et appuyer sur E (E encore pour poser).
 ##
@@ -20,6 +21,7 @@ extends Node
 
 const GRAB_VR := 0.32          # distance main-objet pour le saisir (VR)
 const USE_VR := 0.45           # distance main-levier / main-symbole (VR)
+const POINT_VR := 2.5          # VR : viser un objet au sol et serrer, jusqu'à 2,5 m
 const REACH_SCREEN := 2.6      # portée de la touche E (écran)
 const KEY_DOOR_DIST := 2.4     # la clé ouvre la porte quand on s'en approche
 const PLATE_HALF := 0.6
@@ -449,7 +451,13 @@ func on_hand(action: String, hand: Node3D, vr: bool) -> void:
 	if held_id != "":
 		return                         # l'autre main est déjà occupée
 	var t := _find(hand, vr)
+	if t.is_empty() and vr:
+		# Rien sous la main : on peut aussi viser un objet au sol avec la
+		# manette et serrer (sinon il faut se baisser jusqu'au sol en vrai).
+		t = _find_pointed_item(hand)
 	if t.is_empty():
+		if vr:
+			_log_missed_grab(hand)
 		return
 	match String(t["kind"]):
 		"levier": _pull(t["id"])
@@ -497,6 +505,47 @@ func _find(hand: Node3D, vr: bool) -> Dictionary:
 			best_s = s
 			best = c
 	return best
+
+
+## VR : l'objet (clé, pierre) visé par la manette, jusqu'à POINT_VR mètres,
+## s'il n'y a pas de mur entre les deux.
+func _find_pointed_item(hand: Node3D) -> Dictionary:
+	var o := hand.global_position
+	var dir := -hand.global_basis.z
+	var best := {}
+	var best_s := INF
+	for id: String in items:
+		var n: Node3D = items[id]["node"]
+		if n == null or not is_instance_valid(n) or id == held_id:
+			continue
+		var p := n.global_position
+		var t := (p - o).dot(dir)
+		if t <= 0.0 or t > POINT_VR:
+			continue
+		var perp := (p - (o + dir * t)).length()
+		if perp > 0.25 + t * 0.08:       # un peu plus large de loin
+			continue
+		var q := PhysicsRayQueryParameters3D.create(o, p + Vector3.UP * 0.1, 1)
+		if not hand.get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			continue
+		var s := perp + t * 0.05
+		if s < best_s:
+			best_s = s
+			best = {"kind": "objet", "id": id, "pos": p, "r": POINT_VR}
+	return best
+
+
+## Journal (compte rendu VR) : saisie ratée près d'un objet.
+func _log_missed_grab(hand: Node3D) -> void:
+	var o := hand.global_position
+	for id: String in items:
+		var n: Node3D = items[id]["node"]
+		if n == null or not is_instance_valid(n) or id == held_id:
+			continue
+		var d := o.distance_to(n.global_position)
+		if d < 4.0:
+			print("[Enigmes] saisie ratée : %s à %.2f m de la main (main à %.2f m du sol, objet à %.2f m)"
+				% [id, d, o.y - donjon._origin.y, n.global_position.y - donjon._origin.y])
 
 
 func _pull(id: String) -> void:

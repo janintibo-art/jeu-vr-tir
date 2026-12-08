@@ -10,6 +10,7 @@ extends Node
 const MIN_BUILD_MS := 0.5
 const MAX_BUILD_MS := 4.0
 const LOG_EVERY_S := 5.0
+const GPU_EVERY := 15         # lecture du temps GPU toutes les N images (elle coûte cher)
 
 var is_quest := false
 var target_hz := 90.0
@@ -111,9 +112,12 @@ func _process(delta: float) -> void:
 	var vp := get_viewport().get_viewport_rid()
 	var cpu := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 	cpu += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
-	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(vp)
-	_gpu_ms = lerpf(_gpu_ms, gpu, 0.05)
-	_load_ms = lerpf(_load_ms, maxf(cpu, gpu), 0.05)
+	# Lire le temps GPU force le moteur à attendre la carte graphique
+	# (surtout avec --render-thread separate, utilisé en VR) : une image sur 15.
+	if Engine.get_process_frames() % GPU_EVERY == 0:
+		var gpu := RenderingServer.viewport_get_measured_render_time_gpu(vp)
+		_gpu_ms = lerpf(_gpu_ms, gpu, 0.5)
+	_load_ms = lerpf(_load_ms, maxf(cpu, _gpu_ms), 0.05)
 
 	# Réglage automatique du budget de construction, d'après les images en
 	# retard : une image en retard = on construit nettement moins ; sinon on
