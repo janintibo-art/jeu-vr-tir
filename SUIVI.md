@@ -549,3 +549,13 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Grand huit : vitrine au départ (Donjon._preparer_rail, Grand8.vitrine), réserve de 40 zombies, pas de monstre avant le départ (c'étaient les « réserve vide » du début), attente de la réserve jusqu'à 15 s.
 - Branche claude/testeur-vr (faite sur le PC, commit f97eab9) fusionnée dans cette version.
 - Testé dans le cloud : niveaux 1, 3, 5, 7 en bench sans erreur ; départ testeur dans la Morgue (vie illimitée, sauvegarde coupée) ; clé visée à 2,3 m qui vole jusqu'à la main.
+
+## v32 (2026-12-08) : grand huit fluide, wagon sans bordures, mode assis / debout
+
+- Cause des saccades du grand huit au casque (journal VR de Tibo, 206 à-coups de 50-68 ms toutes les 2 s environ) : chaque boîte du décor (rails, traverses, poutres, étais) était un BoxMesh lu par SurfaceTool.append_from. Avec --render-thread separate, chaque lecture fait attendre la carte graphique (7 738 fois en une partie). Correction : Grand8._prim ajoute directement les sommets d'une boîte / d'un cylindre de taille 1, lus une seule fois au début (_init_prims).
+- Les morceaux de 24 m sont maintenant calculés dans un fil à part (WorkerThreadPool, Grand8._plan_chunk : aucun noeud, aucun appel au rendu) ; le jeu n'ajoute que le résultat par petits bouts dans le budget de chaque image (Streamer.queue_build : un maillage par matière, la collision, les objets par paquets de 12). Deux morceaux en calcul au plus. Les 6 premiers sont faits tout de suite (écran noir). Mesuré dans le cloud : 6 ms par morceau dans le fil, 0 à 1,6 ms dans l'image ; trajet complet en bench sans à-coup.
+- Les « 33 shaders à 2 s » vus sur le PC au niveau 7 : c'est la vitrine elle-même (temps compté depuis le lancement du jeu, --niveau=7), donc derrière le noir.
+- Wagon sans bordures : plancher, rebord de 12 cm, petit pupitre bas et incliné qui porte le compteur ; phare descendu.
+- Mode assis / debout : ligne « Je joue : ASSIS / DEBOUT » dans le menu principal et la pause, gardée dans la sauvegarde (reglages/assis). Assis, en VR : la vue est remontée de 1,65 m moins la hauteur des yeux mesurée par le casque (2 s après le lancement, ou au changement dans le menu ; 0,45 m tant que le casque ne donne pas la tête). Journal : « [Joueur] Mode assis : vue remontée de X m ».
+- Dans le wagon : le pistolet se recharge tout seul quand il est vide (Tibo est mort 2 fois faute de balles).
+- Conseil : régler Quest Link sur 90 Hz dans l'appli Meta Quest (le casque était à 72 Hz).

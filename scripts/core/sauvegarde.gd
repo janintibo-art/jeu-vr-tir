@@ -11,6 +11,7 @@ const PATH := "user://sauvegarde.cfg"
 static var niveau := 0          # niveau où reprendre (0 = niveau 1)
 static var max_niveau := 0      # niveau le plus loin atteint
 static var qualite := -1        # -1 = qualité par défaut de l'appareil
+static var assis := false       # v32 : joueur assis (la vue est remontée en VR)
 static var tues := 0            # monstres tués en tout
 static var morts := 0           # nombre de morts du joueur
 static var existe := false
@@ -26,6 +27,7 @@ static func charger() -> void:
 	niveau = int(cf.get_value("partie", "niveau", 0))
 	max_niveau = maxi(niveau, int(cf.get_value("partie", "max", 0)))
 	qualite = int(cf.get_value("reglages", "qualite", -1))
+	assis = bool(cf.get_value("reglages", "assis", false))
 	tues = int(cf.get_value("stats", "tues", 0))
 	morts = int(cf.get_value("stats", "morts", 0))
 
@@ -37,6 +39,7 @@ static func ecrire() -> void:
 	cf.set_value("partie", "niveau", niveau)
 	cf.set_value("partie", "max", max_niveau)
 	cf.set_value("reglages", "qualite", qualite)
+	cf.set_value("reglages", "assis", assis)
 	cf.set_value("stats", "tues", tues)
 	cf.set_value("stats", "morts", morts)
 	if cf.save(PATH) == OK:

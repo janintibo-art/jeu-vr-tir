@@ -61,6 +61,10 @@ var guide := Callable()
 ## Prendre / utiliser un objet : on_hand.call(action, main, vr) (fourni par le donjon).
 var on_hand := Callable()
 var _grip := {}            # main -> gâchette de saisie serrée ?
+## v32 : mode assis. En VR, la vue est remontée pour que les yeux soient à
+## la hauteur d'un adulte debout (mesurée sur la vraie tête du joueur).
+const EYES_STANDING := 1.65
+var _assis_t := 2.0        # mesure de la tête 2 s après le début (suivi prêt)
 
 
 func setup(is_vr: bool, is_bench: bool) -> void:
@@ -104,6 +108,7 @@ func setup(is_vr: bool, is_bench: bool) -> void:
 	if vr:
 		_origin = XROrigin3D.new()
 		add_child(_origin)
+		_origin.position.y = 0.45 if Sauvegarde.assis else 0.0
 		var cam := XRCamera3D.new()
 		cam.near = 0.05
 		cam.far = 60.0
@@ -329,9 +334,24 @@ func _update_life() -> void:
 	_life.modulate = Color(1.0, 0.2, 0.15) if hp <= 30 else (Color(1.0, 0.8, 0.3) if hp <= 60 else Color(0.6, 1.0, 0.6))
 
 
+## Assis ou debout. Assis, en VR : la vue monte de (1,65 m - hauteur des
+## yeux mesurée par le casque), entre 0 et 1,7 m ; 0,45 m si le casque ne
+## donne pas encore la tête.
+func set_assis(on: bool) -> void:
+	Sauvegarde.assis = on
+	if not vr or _origin == null:
+		return
+	var off := 0.0
+	if on:
+		var h := head.position.y
+		off = clampf(EYES_STANDING - h, 0.0, 1.7) if head.position != Vector3.ZERO else 0.45
+	_origin.position.y = off
+	print("[Joueur] Mode %s : vue remontée de %.2f m (yeux mesurés à %.2f m)" % ["assis" if on else "debout", off, head.position.y])
+
+
 ## Tir à vide : on rappelle comment recharger.
 func _on_gun_empty() -> void:
-	if bench:
+	if bench or rail:
 		gun.reload()
 		return
 	if _reload_msg_t <= 0.0:
@@ -431,6 +451,13 @@ func _process(delta: float) -> void:
 		_hp_f = minf(100.0, _hp_f + 4.0 * delta)
 		hp = int(ceil(_hp_f))
 		_update_life()
+	if vr and _assis_t > 0.0:
+		_assis_t -= delta
+		if _assis_t <= 0.0:
+			set_assis(Sauvegarde.assis)
+	# Dans le wagon (assis, ça secoue) : le pistolet se recharge tout seul.
+	if rail and weapon == 0 and gun.ammo <= 0 and not gun.reloading:
+		gun.reload()
 	# Recharger en VR : la main gauche vient toucher le pistolet.
 	if vr and weapon == 0 and gun.ammo < Gun.MAG and not gun.reloading:
 		if _left.global_position.distance_to(gun.global_position) < 0.16:

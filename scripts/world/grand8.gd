@@ -128,6 +128,9 @@ var _turn_rate := 0.0
 var _accel := 0.0
 var _chain_snd: AudioStreamPlayer3D
 var _mats := {}
+var _tasks := {}                      # morceau -> [tâche, résultat, noeud, début]
+static var _box_arr := []             # boîte de 1 m (sommets lus une fois)
+static var _cyl_arr := []             # cylindre de rayon 1, hauteur 1
 var _env_from := {}
 
 
@@ -140,6 +143,7 @@ func setup(d: Donjon, p: Player, is_vr: bool, is_bench: bool) -> void:
 	player = p
 	vr = is_vr
 	bench = is_bench
+	_init_prims()
 	_make_materials()
 	_build_track()
 	_build_wagon()
@@ -193,6 +197,9 @@ func setup(d: Donjon, p: Player, is_vr: bool, is_bench: bool) -> void:
 
 
 func _exit_tree() -> void:
+	for t: Array in _tasks.values():
+		WorkerThreadPool.wait_for_task_completion(t[0])
+	_tasks.clear()
 	if Zombie.on_killed == Callable(self, "_on_kill"):
 		Zombie.on_killed = Callable()
 	if player and is_instance_valid(player):
@@ -464,6 +471,7 @@ func _on_kill(_z: Zombie) -> void:
 # =====================================================================
 
 func _stream_chunks() -> void:
+	_poll_tasks()
 	var first := maxi(0, int((_s - BEHIND) / (CHUNK * STEP)))
 	var last := mini(int((_s + VIEW) / (CHUNK * STEP)), (_pts.size() - 2) / CHUNK)
 	for ci: int in _chunks.keys():
@@ -471,27 +479,141 @@ func _stream_chunks() -> void:
 			(_chunks[ci] as Node).queue_free()
 			_chunks.erase(ci)
 	for ci in range(first, last + 1):
-		if not _chunks.has(ci):
-			_build_chunk(ci)
-			return                    # un morceau par image au plus
+		if not _chunks.has(ci) and _tasks.size() < 2:
+			_request_chunk(ci)
 
 
+## v32 : le calcul d'un morceau (des milliers de sommets) se fait dans un
+## fil à part ; le jeu n'ajoute ensuite que le résultat, par petits bouts,
+## dans le budget de temps de chaque image (Streamer.queue_build).
+func _request_chunk(ci: int) -> void:
+	var root := Node3D.new()
+	root.name = "Rail_%d" % ci
+	add_child(root)
+	_chunks[ci] = root
+	var out := {}
+	var id := WorkerThreadPool.add_task(_plan_chunk.bind(ci, out), false, "morceau de rail")
+	_tasks[ci] = [id, out, root, Time.get_ticks_usec()]
+
+
+func _poll_tasks() -> void:
+	for ci: int in _tasks.keys():
+		var t: Array = _tasks[ci]
+		if not WorkerThreadPool.is_task_completed(t[0]):
+			continue
+		WorkerThreadPool.wait_for_task_completion(t[0])
+		_tasks.erase(ci)
+		var root: Node3D = t[2]
+		if not is_instance_valid(root) or root.is_queued_for_deletion():
+			continue
+		var out: Dictionary = t[1]
+		var prio := 900 - ci
+		for m: Array in out["meshes"]:
+			Streamer.queue_build(_apply_mesh.bind(root, m[0], m[1]), prio)
+		if not (out["col"] as PackedVector3Array).is_empty():
+			Streamer.queue_build(_apply_col.bind(root, out["col"]), prio)
+		var nodes: Array = out["nodes"]
+		var k := 0
+		while k < nodes.size():
+			Streamer.queue_build(_apply_nodes.bind(root, nodes.slice(k, k + 12)), prio)
+			k += 12
+
+
+## Construit un morceau tout de suite (au début du niveau, écran noir).
 func _build_chunk(ci: int) -> void:
 	if _chunks.has(ci):
-		return
-	var a := ci * CHUNK
-	var b := mini(a + CHUNK, _pts.size() - 1)
-	if a >= b:
 		return
 	var root := Node3D.new()
 	root.name = "Rail_%d" % ci
 	add_child(root)
 	_chunks[ci] = root
+	var out := {}
+	_plan_chunk(ci, out)
+	for m: Array in out["meshes"]:
+		_apply_mesh(root, m[0], m[1])
+	_apply_col(root, out["col"])
+	_apply_nodes(root, out["nodes"])
+
+
+func _apply_mesh(root: Node3D, mat: Material, arrays: Array) -> void:
+	if not is_instance_valid(root) or root.is_queued_for_deletion():
+		return
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	mi.material_override = mat
+	root.add_child(mi)
+
+
+func _apply_col(root: Node3D, col: PackedVector3Array) -> void:
+	if col.is_empty() or not is_instance_valid(root) or root.is_queued_for_deletion():
+		return
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(col)
+	shape.backface_collision = true
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+	root.add_child(body)
+
+
+## Les objets du décor décrits par le fil de calcul : ["mi", maillage,
+## matière, transformation, distance max], ["omni", couleur, énergie,
+## portée, atténuation, position, en panne], ["texte", texte, transformation].
+func _apply_nodes(root: Node3D, nodes: Array) -> void:
+	if not is_instance_valid(root) or root.is_queued_for_deletion():
+		return
+	for nd: Array in nodes:
+		match String(nd[0]):
+			"mi":
+				var mi := MeshInstance3D.new()
+				mi.mesh = nd[1]
+				if nd[2] != null:
+					mi.material_override = nd[2]
+				mi.transform = nd[3]
+				if float(nd[4]) > 0.0:
+					mi.visibility_range_end = nd[4]
+				root.add_child(mi)
+			"omni":
+				var light := OmniLight3D.new()
+				light.light_color = nd[1]
+				light.light_energy = nd[2]
+				light.omni_range = nd[3]
+				light.omni_attenuation = nd[4]
+				light.position = nd[5]
+				if nd[6]:
+					light.set_meta("broken", true)
+				root.add_child(light)
+			"texte":
+				var lb := Label3D.new()
+				lb.text = nd[1]
+				lb.font_size = 100
+				lb.pixel_size = 0.005
+				lb.modulate = Color(0.45, 0.01, 0.0)
+				lb.shaded = true
+				lb.transform = nd[2]
+				root.add_child(lb)
+
+
+## Calcul d'un morceau (fil à part : aucun noeud, aucun appel au rendu).
+## Remplit out : meshes = [[matière, tableaux]], col = triangles du sol,
+## nodes = objets à poser (voir _apply_nodes).
+func _plan_chunk(ci: int, out: Dictionary) -> void:
+	out["meshes"] = []
+	out["col"] = PackedVector3Array()
+	out["nodes"] = []
+	var a := ci * CHUNK
+	var b := mini(a + CHUNK, _pts.size() - 1)
+	if a >= b:
+		return
+	var nodes: Array = out["nodes"]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9100 + ci
 	var surf := {}                    # matière -> SurfaceTool
 	var col := PackedVector3Array()   # triangles du sol (collision)
-	var rails := PackedVector3Array()
 	for i in range(a, b):
 		var th: Dictionary = THEMES[_theme_names[_theme[i]]]
 		var th2: Dictionary = THEMES[_theme_names[_theme[i + 1]]]
@@ -555,29 +677,17 @@ func _build_chunk(ci: int) -> void:
 		# Ce qui frôle la tête.
 		_near_miss(surf, tn, i, p0, r0, th, rng)
 		# Décor du thème.
-		_decorate(root, surf, tn, i, p0, r0, th, rng)
+		_decorate(nodes, surf, tn, i, p0, r0, th, rng)
 	for mat: Material in surf:
 		var st: SurfaceTool = surf[mat]
 		st.generate_tangents()
-		var mi := MeshInstance3D.new()
-		mi.mesh = st.commit()
-		mi.material_override = mat
-		root.add_child(mi)
-	if not col.is_empty():
-		var body := StaticBody3D.new()
-		body.collision_layer = 1
-		var shape := ConcavePolygonShape3D.new()
-		shape.set_faces(col)
-		shape.backface_collision = true
-		var cs := CollisionShape3D.new()
-		cs.shape = shape
-		body.add_child(cs)
-		root.add_child(body)
+		(out["meshes"] as Array).append([mat, st.commit_to_arrays()])
+	out["col"] = col
 
 
 ## Objets propres à chaque décor : étais de mine, lits de l'asile, cuves du
 ## labo, arbres et tombes de la forêt, chaînes de l'enfer, lampes.
-func _decorate(root: Node3D, surf: Dictionary, tn: String, i: int, p: Vector3, r: Vector3, th: Dictionary, rng: RandomNumberGenerator) -> void:
+func _decorate(nodes: Array, surf: Dictionary, tn: String, i: int, p: Vector3, r: Vector3, th: Dictionary, rng: RandomNumberGenerator) -> void:
 	var w: float = th["w"]
 	var yaw := _yaw[i]
 	var fy := _floor[i] - p.y           # sol sous le rail (0 dans les tunnels)
@@ -590,13 +700,7 @@ func _decorate(root: Node3D, surf: Dictionary, tn: String, i: int, p: Vector3, r
 		"gouffre":
 			# Au fond du gouffre, des braises : on voit le vide sous le pont.
 			if i % 20 == 0:
-				var glow := OmniLight3D.new()
-				glow.light_color = Color(1.0, 0.35, 0.1)
-				glow.light_energy = 5.0
-				glow.omni_range = 30.0
-				glow.omni_attenuation = 1.2
-				glow.position = p + r * rng.randf_range(-8.0, 8.0) + Vector3(0, fy + 3.0, 0)
-				root.add_child(glow)
+				nodes.append(["omni", Color(1.0, 0.35, 0.1), 5.0, 30.0, 1.2, p + r * rng.randf_range(-8.0, 8.0) + Vector3(0, fy + 3.0, 0), false])
 			if i % 7 == 0:
 				for sd: float in [-1.0, 1.0]:
 					var q := p + r * rng.randf_range(6.0, w - 2.0) * sd + Vector3(0, fy, 0)
@@ -605,29 +709,23 @@ func _decorate(root: Node3D, surf: Dictionary, tn: String, i: int, p: Vector3, r
 		"asile":
 			if i % 6 == 0:
 				var sd := 1.0 if (i / 6) % 2 == 0 else -1.0
-				_mesh(root, Asile.meshes["lits"], p + r * (w - 1.1) * sd, yaw + (PI * 0.5 if sd > 0 else -PI * 0.5))
+				_mesh(nodes, Asile.meshes["lits"], p + r * (w - 1.1) * sd, yaw + (PI * 0.5 if sd > 0 else -PI * 0.5))
 			if i % 37 == 5:
-				var lb := Label3D.new()
-				lb.text = ["TROP TARD", "DEMI-TOUR", "ILS T'ATTENDENT", "AU SECOURS"][rng.randi_range(0, 3)]
-				lb.font_size = 100
-				lb.pixel_size = 0.005
-				lb.modulate = Color(0.45, 0.01, 0.0)
-				lb.shaded = true
+				var txt: String = ["TROP TARD", "DEMI-TOUR", "ILS T'ATTENDENT", "AU SECOURS"][rng.randi_range(0, 3)]
 				var sd := 1.0 if rng.randf() < 0.5 else -1.0
-				lb.global_transform = Transform3D(Basis(Vector3.UP, yaw - sd * PI * 0.5), p + r * (w - 0.02) * sd + Vector3(0, 1.8, 0))
-				root.add_child(lb)
+				nodes.append(["texte", txt, Transform3D(Basis(Vector3.UP, yaw - sd * PI * 0.5), p + r * (w - 0.02) * sd + Vector3(0, 1.8, 0))])
 		"labo":
 			if i % 5 == 0:
 				for sd: float in [-1.0, 1.0]:
-					_mesh(root, Labo.meshes["cuves"], p + r * (w - 0.8) * sd, yaw)
+					_mesh(nodes, Labo.meshes["cuves"], p + r * (w - 0.8) * sd, yaw)
 		"foret":
 			if i % 2 == 0:
 				for sd: float in [-1.0, 1.0]:
 					var d := rng.randf_range(5.0, 36.0)
 					var q := p + r * d * sd + Vector3(0, fy, 0)
 					var k := rng.randf_range(0.8, 1.5)
-					_mesh(root, Nature.mesh_trunk, q, rng.randf() * TAU, Vector3.ONE * k)
-					_mesh(root, Nature.mesh_crown, q + Vector3(0, 5.0 * k, 0), rng.randf() * TAU, Vector3.ONE * k)
+					_mesh(nodes, Nature.mesh_trunk, q, rng.randf() * TAU, Vector3.ONE * k)
+					_mesh(nodes, Nature.mesh_crown, q + Vector3(0, 5.0 * k, 0), rng.randf() * TAU, Vector3.ONE * k)
 			if i % 5 == 0:
 				var sd := 1.0 if rng.randf() < 0.5 else -1.0
 				var q := p + r * rng.randf_range(3.0, 9.0) * sd + Vector3(0, fy, 0)
@@ -658,20 +756,10 @@ func _decorate(root: Node3D, surf: Dictionary, tn: String, i: int, p: Vector3, r
 		var lp := p + Vector3(0, minf(float(th["h"]) - 0.3, 3.6), 0)
 		if tn == "gouffre":
 			lp = p + Vector3(0, 2.2, 0) + r * 1.0
-		var lamp := MeshInstance3D.new()
-		lamp.mesh = Kit.mesh_lamp
-		lamp.material_override = Asile.mat_neon if tn in ["asile", "labo", "gare"] else Kit.mat_lamp
-		lamp.global_transform = Transform3D(Basis(Vector3.UP, yaw), lp + Vector3(0, 0.1, 0))
-		root.add_child(lamp)
-		var light := OmniLight3D.new()
-		light.light_color = th["lumiere"]
-		light.light_energy = 2.6
-		light.omni_range = 14.0
-		light.omni_attenuation = 1.4
-		light.position = lp - root.position
-		root.add_child(light)
-		if tn == "asile" and rng.randf() < 0.5:
-			light.set_meta("broken", true)
+		nodes.append(["mi", Kit.mesh_lamp, Asile.mat_neon if tn in ["asile", "labo", "gare"] else Kit.mat_lamp,
+			Transform3D(Basis(Vector3.UP, yaw), lp + Vector3(0, 0.1, 0)), 0.0])
+		var broken := tn == "asile" and rng.randf() < 0.5
+		nodes.append(["omni", th["lumiere"], 2.6, 14.0, 1.4, lp, broken])
 
 
 ## La bouche d'une grotte : une falaise de roche avec juste le trou du
@@ -715,13 +803,8 @@ func _near_miss(surf: Dictionary, tn: String, i: int, p: Vector3, r: Vector3, th
 						_box(_st(surf, _mats["bois"]), p + r * (w - 0.12) * sd + Vector3(0, (BEAM + 0.26) * 0.5, 0), Vector3(0.24, BEAM + 0.26, 0.24), yaw)
 		"labo", "asile":
 			# Un gros tuyau en travers, presque à toucher.
-			var pipe := CylinderMesh.new()
-			pipe.top_radius = 0.16
-			pipe.bottom_radius = 0.16
-			pipe.height = float(th["w"]) * 2.0
-			pipe.radial_segments = 10
-			var b := Basis(Vector3.UP, yaw) * Basis(Vector3.FORWARD, PI * 0.5)
-			_st(surf, _mats["rail"]).append_from(pipe, 0, Transform3D(b, p + Vector3(0, BEAM + 0.16, 0)))
+			var b := Basis(Vector3.UP, yaw) * Basis(Vector3.FORWARD, PI * 0.5) * Basis.from_scale(Vector3(0.16, float(th["w"]) * 2.0, 0.16))
+			_prim(_st(surf, _mats["rail"]), _cyl_arr, Transform3D(b, p + Vector3(0, BEAM + 0.16, 0)))
 		"grotte":
 			# Une roche qui pend du plafond, pile dans l'axe.
 			var ln := h - BEAM
@@ -758,17 +841,41 @@ func _box(st: SurfaceTool, c: Vector3, size: Vector3, yaw: float, pitch := 0.0) 
 	var b := Basis(Vector3.UP, yaw)
 	if pitch != 0.0:
 		b = b * Basis(Vector3.RIGHT, pitch)
+	_prim(st, _box_arr, Transform3D(b * Basis.from_scale(size), c))
+
+
+## v32 : ajoute les sommets d'une forme toute faite (boîte ou cylindre de
+## taille 1, lus une seule fois au début), transformés. Avant, chaque boîte
+## était un BoxMesh lu par append_from : le jeu attendait la carte graphique
+## à chaque fois (des dizaines par morceau : saccades dans le casque).
+static func _prim(st: SurfaceTool, arr: Array, xf: Transform3D) -> void:
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var nb := xf.basis.inverse().transposed()
+	for k in idx:
+		st.set_normal((nb * n[k]).normalized())
+		st.set_uv(uv[k])
+		st.add_vertex(xf * v[k])
+
+
+static func _init_prims() -> void:
+	if not _box_arr.is_empty():
+		return
 	var bm := BoxMesh.new()
-	bm.size = size
-	st.append_from(bm, 0, Transform3D(b, c))
+	_box_arr = bm.get_mesh_arrays()
+	var c := CylinderMesh.new()
+	c.top_radius = 1.0
+	c.bottom_radius = 1.0
+	c.height = 1.0
+	c.radial_segments = 10
+	c.rings = 0
+	_cyl_arr = c.get_mesh_arrays()
 
 
-func _mesh(root: Node3D, mesh: Mesh, pos: Vector3, yaw: float, scale := Vector3.ONE) -> void:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	root.add_child(mi)
-	mi.global_transform = Transform3D(Basis(Vector3.UP, yaw).scaled(scale), pos)
-	mi.visibility_range_end = 60.0
+func _mesh(nodes: Array, mesh: Mesh, pos: Vector3, yaw: float, scale := Vector3.ONE) -> void:
+	nodes.append(["mi", mesh, null, Transform3D(Basis(Vector3.UP, yaw).scaled(scale), pos), 60.0])
 
 
 # =====================================================================
@@ -931,16 +1038,15 @@ func _build_wagon() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rust: Material = _mats["rail"]
-	# Caisse ouverte : fond, côtés, avant et arrière (les bords restent
-	# toujours visibles autour du joueur : bon pour le confort en VR).
+	# v32 : un wagon plat, sans bordures qui cachent la vue (surtout assis) :
+	# un plancher, un rebord de 12 cm tout autour et, devant, un petit
+	# pupitre bas qui porte le compteur.
 	_box(st, Vector3(0, 0.3, 0), Vector3(1.3, 0.08, 1.9), 0.0)
-	_box(st, Vector3(-0.65, 0.65, 0), Vector3(0.06, 0.7, 1.9), 0.0)
-	_box(st, Vector3(0.65, 0.65, 0), Vector3(0.06, 0.7, 1.9), 0.0)
-	_box(st, Vector3(0, 0.75, -0.95), Vector3(1.3, 0.9, 0.06), 0.0)
-	_box(st, Vector3(0, 0.6, 0.95), Vector3(1.3, 0.6, 0.06), 0.0)
-	_box(st, Vector3(0, 1.22, -0.95), Vector3(1.36, 0.06, 0.1), 0.0)
-	for sx: float in [-0.66, 0.66]:
-		_box(st, Vector3(sx, 1.0, 0), Vector3(0.1, 0.06, 1.96), 0.0)
+	for sx: float in [-0.63, 0.63]:
+		_box(st, Vector3(sx, 0.4, 0), Vector3(0.05, 0.12, 1.9), 0.0)
+	_box(st, Vector3(0, 0.4, 0.93), Vector3(1.3, 0.12, 0.05), 0.0)
+	_box(st, Vector3(0, 0.46, -0.9), Vector3(1.3, 0.25, 0.12), 0.0)
+	_box(st, Vector3(0, 0.6, -0.86), Vector3(0.7, 0.04, 0.22), 0.0, 0.5)
 	st.generate_normals()
 	st.generate_tangents()
 	var body := MeshInstance3D.new()
@@ -951,28 +1057,24 @@ func _build_wagon() -> void:
 	wst.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for sx: float in [-0.55, 0.55]:
 		for sz: float in [-0.6, 0.6]:
-			var c := CylinderMesh.new()
-			c.top_radius = 0.2
-			c.bottom_radius = 0.2
-			c.height = 0.08
-			c.radial_segments = 12
-			wst.append_from(c, 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(sx, 0.2, sz)))
+			_prim(wst, _cyl_arr, Transform3D(Basis(Vector3.FORWARD, PI * 0.5) * Basis.from_scale(Vector3(0.2, 0.08, 0.2)), Vector3(sx, 0.2, sz)))
 	var wheels := MeshInstance3D.new()
 	wheels.mesh = wst.commit()
 	wheels.material_override = Kit.mat_metal
 	_wagon_body.add_child(wheels)
-	# Compteur sur l'avant, face au joueur.
+	# Compteur sur le pupitre, incliné vers le joueur.
 	_counter = Label3D.new()
 	_counter.font_size = 40
-	_counter.pixel_size = 0.0022
+	_counter.pixel_size = 0.0018
 	_counter.modulate = Color(1.0, 0.75, 0.2)
 	_counter.outline_size = 6
-	_counter.position = Vector3(0, 0.98, -0.91)
+	_counter.position = Vector3(0, 0.63, -0.85)
+	_counter.rotation.x = -1.07
 	_counter.text = "MONSTRES VAINCUS\n0"
 	_wagon_body.add_child(_counter)
 	# Phare à l'avant.
 	var spot := SpotLight3D.new()
-	spot.position = Vector3(0, 1.0, -1.0)
+	spot.position = Vector3(0, 0.55, -1.0)
 	spot.light_color = Color(1.0, 0.9, 0.7)
 	spot.light_energy = 5.0
 	spot.spot_range = 45.0

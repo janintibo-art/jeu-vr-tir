@@ -138,6 +138,7 @@ func show_main() -> void:
 	if Sauvegarde.max_niveau > 0:
 		rows.append(["Choisir un niveau", "page_niveaux", 0])
 	rows.append(["Qualité : %s" % Qualite.NOMS[_quality()], "qualite", 0])
+	rows.append([_assis_txt(), "assis", 0])
 	rows.append(["Mode testeur", "page_testeur", 0])
 	rows.append(["Quitter", "quitter", 0])
 	var sub := "Monstres tués : %d    Morts : %d" % [Sauvegarde.tues, Sauvegarde.morts] if Sauvegarde.existe else ("Viser et appuyer sur la gâchette" if player.vr else "Clic gauche pour choisir")
@@ -148,6 +149,7 @@ func show_pause() -> void:
 	_open("pause", "PAUSE", _short(Sauvegarde.niveau), [
 		["Reprendre", "reprendre", 0],
 		["Recommencer le niveau", "recommencer", 0],
+		[_assis_txt(), "assis", 1],
 		["Mode testeur (changer de salle)", "page_testeur", 0],
 		["Menu principal", "page_main", 0],
 		["Quitter", "quitter", 0],
@@ -185,6 +187,10 @@ func _short(i: int) -> String:
 	if i >= 0 and i < level_names.size():
 		return String(level_names[i])
 	return "Niveau %d" % (i + 1)
+
+
+func _assis_txt() -> String:
+	return "Je joue : %s" % ("ASSIS" if Sauvegarde.assis else "DEBOUT")
 
 
 func _quality() -> int:
@@ -379,6 +385,14 @@ func _click() -> void:
 		"testeur_vie":
 			testeur_vie = not testeur_vie
 			_show_testeur()
+		"assis":
+			player.set_assis(not Sauvegarde.assis)
+			Sauvegarde.ecrire()
+			if int(it["arg"]) == 1:
+				show_pause()
+			else:
+				show_main()
+			_sub.text = "Assis : la vue est remontée à hauteur d'adulte debout" if Sauvegarde.assis else "Debout : la vue suit ta vraie taille"
 		"qualite":
 			Sauvegarde.qualite = (_quality() + 1) % 4
 			Sauvegarde.ecrire()
