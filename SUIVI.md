@@ -559,3 +559,11 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Mode assis / debout : ligne « Je joue : ASSIS / DEBOUT » dans le menu principal et la pause, gardée dans la sauvegarde (reglages/assis). Assis, en VR : la vue est remontée de 1,65 m moins la hauteur des yeux mesurée par le casque (2 s après le lancement, ou au changement dans le menu ; 0,45 m tant que le casque ne donne pas la tête). Journal : « [Joueur] Mode assis : vue remontée de X m ».
 - Dans le wagon : le pistolet se recharge tout seul quand il est vide (Tibo est mort 2 fois faute de balles).
 - Conseil : régler Quest Link sur 90 Hz dans l'appli Meta Quest (le casque était à 72 Hz).
+
+## v33 (2026-12-24) : le wagon de la mort, modélisé dans Blender (demande de Tibo)
+
+- Le wagon du grand huit est maintenant un vrai modèle : un cercueil de fer et de planches, crâne cornu à l'avant (yeux rouges, phare entre les mâchoires), côtes et vertèbres sur les flancs, mains coupées agrippées au rebord, bougies sur des crânes, lames à l'avant, chaînes, sang. Le compteur est posé sur une pierre tombale basse (« MONSTRES VAINCUS » est dans le modèle, le Label3D n'affiche que le nombre).
+- Toujours bas, pour jouer assis : flancs sous 0,6 m, pointe des cornes et flammes sous 0,76 m au-dessus du rail. Le siège ne change pas.
+- Fabriqué par outils/blender/wagon_mort.py (Blender 5.x en ligne de commande, ou module Python bpy ; demande scikit-image et Pillow). Le script fait la forme, puis cuit toutes les matières dans 4 images : assets/modeles/wagon/ couleur, normal, orm (R = ombre, V = rugosité, B = métal), lueur. Méthode réutilisable pour d'autres objets : `python outils/blender/wagon_mort.py -- <dossier> <taille>` (512 pour un essai rapide, 2048 pour le jeu).
+- Fluidité : environ 19 500 triangles, une seule matière, 3 objets à dessiner (caisse + 2 essieux). Les roues tournent selon la vitesse. Une petite lampe de bougies qui vacille (2,3 m, sans ombre) ; le phare est descendu dans la gueule du crâne. Tout passe par la vitrine du début de niveau.
+- Pistes suivantes pour Blender : le chien zombie (corps en boîtes dans chien.gd), les corps des cuves (labo.gd) et les pendus de la gorge rouge (grand8.gd) qui sont aussi des boîtes, les arbres de la forêt (nature.gd), puis les meubles de l'asile.

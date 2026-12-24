@@ -30,6 +30,8 @@ const GRAV := 8.3           # gravité utile (9,81 moins les frottements)
 const VMAX := 24.0          # vitesse maximale (m/s), environ 86 km/h
 const CHAIN_V := 3.5        # vitesse de la chaîne dans les montées
 const MAX_ZOMBIES := 14
+const WAGON := "res://assets/modeles/wagon/"
+const WHEEL_R := 0.157      # rayon des roues du wagon (m)
 const BEAM := 2.5           # bas des poutres qui frôlent la tête (au-dessus du rail)
 
 ## Les décors. w = demi-largeur, h = hauteur du plafond au-dessus du rail,
@@ -122,6 +124,8 @@ var _chunks := {}                     # index -> Node3D
 var _wagon: Node3D
 var _wagon_body: Node3D
 var _counter: Label3D
+var _axles: Array[MeshInstance3D] = []  # les 2 essieux : ils tournent avec la vitesse
+var _candles: OmniLight3D             # lueur des bougies (vacille)
 var _vignette: ShaderMaterial
 var _rumble: AudioStreamPlayer3D
 var _turn_rate := 0.0
@@ -419,7 +423,11 @@ func _process(delta: float) -> void:
 		_spawn_events()
 	_tidy_zombies()
 	_update_theme(delta)
-	_counter.text = "MONSTRES VAINCUS\n%d" % kills
+	_counter.text = str(kills)
+	for ax in _axles:
+		ax.rotation.x = fposmod(ax.rotation.x - _v * delta / WHEEL_R, TAU)
+	var tc := Time.get_ticks_msec() * 0.001
+	_candles.light_energy = 0.7 + 0.1 * sin(tc * 9.0) + 0.07 * sin(tc * 23.0 + 1.0)
 	var on_chain := _chain[clampi(int(_s / STEP), 0, _chain.size() - 1)] == 1 and _started and not _done
 	if _rumble:
 		_rumble.pitch_scale = 0.5 + _v / 14.0
@@ -1029,58 +1037,85 @@ func _tidy_zombies() -> void:
 #  Le wagon
 # =====================================================================
 
+## v33 : le wagon de la mort, modélisé dans Blender
+## (outils/blender/wagon_mort.py -> assets/modeles/wagon/). Un cercueil de fer
+## toujours bas (Tibo joue assis) : flancs sous 0,6 m, crâne de l'avant sous
+## 0,76 m. Une seule matière, 3 objets à dessiner : la caisse et 2 essieux.
 func _build_wagon() -> void:
 	_wagon = Node3D.new()
 	_wagon.name = "Wagon"
 	add_child(_wagon)
 	_wagon_body = Node3D.new()
 	_wagon.add_child(_wagon_body)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rust: Material = _mats["rail"]
-	# v32 : un wagon plat, sans bordures qui cachent la vue (surtout assis) :
-	# un plancher, un rebord de 12 cm tout autour et, devant, un petit
-	# pupitre bas qui porte le compteur.
-	_box(st, Vector3(0, 0.3, 0), Vector3(1.3, 0.08, 1.9), 0.0)
-	for sx: float in [-0.63, 0.63]:
-		_box(st, Vector3(sx, 0.4, 0), Vector3(0.05, 0.12, 1.9), 0.0)
-	_box(st, Vector3(0, 0.4, 0.93), Vector3(1.3, 0.12, 0.05), 0.0)
-	_box(st, Vector3(0, 0.46, -0.9), Vector3(1.3, 0.25, 0.12), 0.0)
-	_box(st, Vector3(0, 0.6, -0.86), Vector3(0.7, 0.04, 0.22), 0.0, 0.5)
-	st.generate_normals()
-	st.generate_tangents()
+	var mat := _wagon_material()
+	var model := (load(WAGON + "wagon.glb") as PackedScene).instantiate()
 	var body := MeshInstance3D.new()
-	body.mesh = st.commit()
-	body.material_override = rust
+	body.mesh = (model.find_child("Caisse") as MeshInstance3D).mesh
+	body.material_override = mat
 	_wagon_body.add_child(body)
-	var wst := SurfaceTool.new()
-	wst.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for sx: float in [-0.55, 0.55]:
-		for sz: float in [-0.6, 0.6]:
-			_prim(wst, _cyl_arr, Transform3D(Basis(Vector3.FORWARD, PI * 0.5) * Basis.from_scale(Vector3(0.2, 0.08, 0.2)), Vector3(sx, 0.2, sz)))
-	var wheels := MeshInstance3D.new()
-	wheels.mesh = wst.commit()
-	wheels.material_override = Kit.mat_metal
-	_wagon_body.add_child(wheels)
-	# Compteur sur le pupitre, incliné vers le joueur.
+	var axle: Mesh = (model.find_child("Essieu") as MeshInstance3D).mesh
+	model.free()
+	for sz: float in [-0.6, 0.6]:
+		var ax := MeshInstance3D.new()
+		ax.mesh = axle
+		ax.material_override = mat
+		ax.position = Vector3(0, 0.28, sz)
+		_wagon_body.add_child(ax)
+		_axles.append(ax)
+	# Le nombre de monstres vaincus, sur la pierre tombale (le titre
+	# « MONSTRES VAINCUS » est gravé dans le modèle).
 	_counter = Label3D.new()
-	_counter.font_size = 40
-	_counter.pixel_size = 0.0018
+	_counter.font_size = 96
+	_counter.pixel_size = 0.0013
 	_counter.modulate = Color(1.0, 0.75, 0.2)
-	_counter.outline_size = 6
-	_counter.position = Vector3(0, 0.63, -0.85)
+	_counter.outline_size = 14
+	_counter.position = Vector3(0, 0.557, -0.777)
 	_counter.rotation.x = -1.07
-	_counter.text = "MONSTRES VAINCUS\n0"
+	_counter.text = "0"
 	_wagon_body.add_child(_counter)
-	# Phare à l'avant.
+	# Phare : la lanterne dans la gueule du crâne.
 	var spot := SpotLight3D.new()
-	spot.position = Vector3(0, 0.55, -1.0)
+	spot.position = Vector3(0, 0.45, -1.5)
 	spot.light_color = Color(1.0, 0.9, 0.7)
 	spot.light_energy = 5.0
 	spot.spot_range = 45.0
 	spot.spot_angle = 34.0
 	spot.shadow_enabled = Qualite.flashlight_shadow()
 	_wagon_body.add_child(spot)
+	# Lueur des bougies : une seule petite lampe, sans ombre.
+	_candles = OmniLight3D.new()
+	_candles.position = Vector3(0, 1.0, -0.85)
+	_candles.light_color = Color(1.0, 0.62, 0.3)
+	_candles.light_energy = 0.7
+	_candles.omni_range = 2.3
+	_wagon_body.add_child(_candles)
+
+
+## Images cuites dans Blender : couleur, relief, orm (ombre, rugosité, métal
+## dans une seule image) et lueur (bougies, yeux, phare).
+func _wagon_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load(WAGON + "couleur.jpg")
+	m.normal_enabled = true
+	m.normal_texture = load(WAGON + "normal.jpg")
+	# Une seule image pour trois réglages : rouge = ombre, vert = rugosité,
+	# bleu = métal.
+	var orm: Texture2D = load(WAGON + "orm.jpg")
+	m.ao_enabled = true
+	m.ao_texture = orm
+	m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.roughness = 1.0
+	m.roughness_texture = orm
+	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	m.metallic = 1.0
+	m.metallic_texture = orm
+	m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+	m.emission_enabled = true
+	m.emission = Color.BLACK
+	m.emission_texture = load(WAGON + "lueur.jpg")
+	m.emission_energy_multiplier = 2.5
+	m.texture_filter = Qualite.texture_filter()
+	return m
 
 
 ## Bruit de roulement : un bruit grave fabriqué en code, joué en boucle, plus
