@@ -130,6 +130,12 @@ func play(key: StringName, pos: Vector3, volume_db: float = 0.0, pitch_var: floa
 	v.play()
 
 
+## Un des sons d'une famille, pour une voix attachée à un objet (la Bête).
+func flux(key: StringName) -> AudioStream:
+	var list: Array = _streams.get(key, [])
+	return null if list.is_empty() else list[randi() % list.size()]
+
+
 func _free_voice() -> AudioStreamPlayer3D:
 	for i in VOICES:
 		var v := _voices[(_next + i) % VOICES]

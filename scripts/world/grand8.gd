@@ -3,8 +3,9 @@ extends Node3D
 ## Le niveau 7 : le grand huit de l'horreur.
 ##
 ## Le joueur est assis dans un vieux wagon de mine qui file sur un rail,
-## pendant un peu plus de 3 minutes, à travers 7 décors (gare, mine, gouffre,
-## asile, forêt, laboratoire, enfer). Il ne marche pas : il tire sur les
+## pendant un peu plus de 3 minutes, à travers 8 décors (gare, mine, gouffre,
+## asile, forêt, grotte, laboratoire, enfer), jusqu'à la Bête de la gorge rouge
+## (bete.gd), qu'il faut tuer pour atteindre la gare. Il ne marche pas : il tire sur les
 ## monstres qui surgissent devant et sur les côtés. Un compteur sur l'avant
 ## du wagon affiche le nombre de monstres vaincus.
 ##
@@ -31,6 +32,7 @@ const VMAX := 24.0          # vitesse maximale (m/s), environ 86 km/h
 const CHAIN_V := 3.5        # vitesse de la chaîne dans les montées
 const MAX_ZOMBIES := 14
 const WHEEL_R := 0.157      # rayon des roues du wagon (m)
+const BUTOIR := 17           # le wagon s'arrête à cette distance du fond de la gare (m)
 const BEAM := 2.5           # bas des poutres qui frôlent la tête (au-dessus du rail)
 
 ## Les décors. w = demi-largeur, h = hauteur du plafond au-dessus du rail,
@@ -60,8 +62,7 @@ const THEMES := {
 		"brume": Color(0.01, 0.03, 0.015), "dens": 16.0, "lampes": 9.0, "lumiere": Color(0.45, 1.0, 0.55),
 		"mix": {"zombie": 0.5, "cracheur": 0.25, "colosse": 0.25}},
 	"enfer": {"w": 5.0, "h": 7.0, "sol": 0.0, "murs": true, "toit": true, "v": 10.0,
-		"brume": Color(0.05, 0.005, 0.0), "dens": 12.0, "lampes": 11.0, "lumiere": Color(1.0, 0.25, 0.1),
-		"mix": {"zombie": 0.4, "chien": 0.3, "colosse": 0.2, "cracheur": 0.1}},
+		"brume": Color(0.05, 0.005, 0.0), "dens": 0.0, "lampes": 11.0, "lumiere": Color(1.0, 0.25, 0.1)},   # le domaine de la Bête
 }
 
 ## Le trajet, scène par scène : [décor, morceaux]. Morceaux :
@@ -88,9 +89,10 @@ const SCENES := [
 		["virage", -70.0, 14.0, 4.0], ["droit", 30.0, 0.0]]],
 	["enfer", [["droit", 15.0, 0.0], ["droit", 40.0, -32.0], ["virage", 160.0, 22.0, -8.0], ["droit", 25.0, 8.0],
 		["droit", 25.0, -8.0], ["virage", -90.0, 16.0, 0.0], ["droit", 30.0, 0.0], ["chaine", 45.0, 20.0],
-		["virage", 90.0, 20.0, 0.0], ["droit", 20.0, -4.0]]],
-	["gare", [["droit", 40.0, 0.0]]],
+		["virage", 90.0, 20.0, 0.0], ["droit", 40.0, -18.0]]],
+	["gare", [["droit", 52.0, 0.0]]],
 ]
+const MOTS := ["TROP TARD", "DEMI-TOUR", "ILS T'ATTENDENT", "AU SECOURS"]
 const NOMS := {"gare": "La gare", "mine": "La mine", "gouffre": "Le gouffre", "asile": "Les souterrains de l'asile",
 	"foret": "La forêt des pendus", "labo": "Les égouts du laboratoire", "enfer": "La gorge rouge", "grotte": "La grotte"}
 
@@ -98,6 +100,11 @@ var donjon: Donjon
 var player: Player
 var vr := false
 var bench := false
+
+## La Bête (null hors du grand huit).
+static var bete: Bete
+## Mort face à elle : [mètre du trajet, vaincus, apparus] pour repartir juste avant.
+static var reprise := []
 
 var kills := 0
 var spawned := 0
@@ -136,6 +143,11 @@ var _tasks := {}                      # morceau -> [tâche, résultat, noeud, d�
 static var _box_arr := []             # boîte de 1 m (sommets lus une fois)
 static var _cyl_arr := []             # cylindre de rayon 1, hauteur 1
 var _env_from := {}
+var _fin := 0                         # point d'arrêt du wagon en gare
+var _antre := 0.0                     # début de la gorge rouge (m)
+var _barrage := 0.0                   # là où la Bête bloque la chaîne (m)
+var _bloque := false
+var _choc := 0.0                      # secousse du wagon
 
 
 # =====================================================================
@@ -151,20 +163,25 @@ func setup(d: Donjon, p: Player, is_vr: bool, is_bench: bool) -> void:
 	_make_materials()
 	_build_track()
 	_build_wagon()
+	bete = Bete.new()
+	add_child(bete)
+	bete.setup(self)
+	Gun.cible = bete.tir
 	Zombie.guide = null
 	Zombie.on_killed = _on_kill
 	Zombie.run_chance = 0.4
 	player.rail = true
 	player.frozen = false
+	if not reprise.is_empty():
+		_partir_de(reprise[0])
+		kills = reprise[1]
+		spawned = reprise[2]
+		reprise = []
 	# Pour tester : --rail_depart=M part à M mètres, --rail_fige reste immobile.
 	var fige := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--rail_depart="):
-			_s = clampf(a.trim_prefix("--rail_depart=").to_float(), 0.0, _pts.size() - 2.0)
-			_v = _speed[int(_s)]
-			_next_event = 0
-			while _next_event < _events.size() and float(_events[_next_event][0]) < _s:
-				_next_event += 1
+			_partir_de(a.trim_prefix("--rail_depart=").to_float())
 		elif a == "--rail_fige":
 			fige = true
 			_next_event = _events.size()      # pas de monstres : photos du décor
@@ -200,7 +217,25 @@ func setup(d: Donjon, p: Player, is_vr: bool, is_bench: bool) -> void:
 	_started = true
 
 
+func _partir_de(s: float) -> void:
+	_s = clampf(s, 0.0, _fin - 2.0)
+	_v = _speed[int(_s)]
+	_next_event = 0
+	while _next_event < _events.size() and float(_events[_next_event][0]) < _s:
+		_next_event += 1
+
+
+## Le joueur vient de mourir : si la Bête est déjà sortie, on repartira juste
+## avant elle, pas du début (3 minutes de trajet).
+func garder_reprise() -> void:
+	if bete.state != "cachee":
+		reprise = [_antre - 20.0, kills, spawned]
+
+
 func _exit_tree() -> void:
+	if bete and bete.g8 == self:
+		bete = null
+		Gun.cible = Callable()
 	for t: Array in _tasks.values():
 		WorkerThreadPool.wait_for_task_completion(t[0])
 	_tasks.clear()
@@ -279,6 +314,10 @@ func _build_track() -> void:
 	for i in _pts.size() - 1:
 		_len[i] = _pts[i].distance_to(_pts[i + 1])
 	_len[_pts.size() - 1] = STEP
+	_fin = _pts.size() - 1 - BUTOIR
+	_antre = _theme.find(_theme_names.find("enfer"))
+	# Elle barre la dernière montée, 12 m avant le sommet.
+	_barrage = _chain.rfind(1) - 12.0
 	_compute_speed()
 
 
@@ -288,7 +327,7 @@ func _build_track() -> void:
 ## wagon s'il est trop lent, la chaîne monte à vitesse fixe, et on freine
 ## avant la chaîne et à l'arrivée.
 func _compute_speed() -> void:
-	var n := _pts.size()
+	var n := _fin + 1                     # après, le wagon n'y va jamais
 	var cruise := _speed.duplicate()
 	_speed[0] = 0.0
 	for i in range(1, n):
@@ -305,7 +344,8 @@ func _compute_speed() -> void:
 		if v2 < c * c:
 			v2 = maxf(v2, minf(c * c, boost))
 		_speed[i] = clampf(sqrt(maxf(v2, 0.0)), 1.2, VMAX)
-	_speed[n - 1] = 0.0
+	for i in range(n - 1, _speed.size()):
+		_speed[i] = 0.0
 	# Freinage : avant les chaînes et à l'arrivée (la gravité aide en montée).
 	for i in range(n - 2, -1, -1):
 		var dy := _pts[i + 1].y - _pts[i].y
@@ -394,15 +434,25 @@ func _physics_process(delta: float) -> void:
 		var i := clampi(int(_s / STEP), 0, _speed.size() - 2)
 		var f := clampf(_s / STEP - i, 0.0, 1.0)
 		var target := lerpf(_speed[i], _speed[i + 1], f)
+		if _s >= _barrage and bete.barre_la_route():
+			target = 0.0              # la Bête retient le wagon tant qu'elle vit
+			if not _bloque:
+				_bloque = true
+				player.message("Elle bloque la chaîne !\nAchève-la !", 3.0)
+		elif bete.state == "chute":
+			target = maxf(target, 7.0 if _chain[i] else 0.0)   # plus rien ne retient la chaîne
 		var before_v := _v
 		_v = move_toward(_v, target, 20.0 * delta)
 		_accel = lerpf(_accel, (_v - before_v) / maxf(delta, 0.001), 0.15)
 		# _s compte les points du trajet ; un segment raide est plus long.
-		_s = minf(_s + _v * delta * STEP / _len[i], (_pts.size() - 1) * STEP)
-		if _s >= (_pts.size() - 1) * STEP - 0.5 and _v < 1.5:
+		_s = minf(_s + _v * delta * STEP / _len[i], _fin * STEP)
+		if _s >= _antre + 9.0 and bete.state == "cachee":
+			bete.surgir()
+		if _s >= _fin * STEP - 0.5 and _v < 1.5:
 			_finish()
 	var before := _last_yaw
 	_place_wagon()
+	bete.placer(delta)
 	# Le joueur suit le wagon (position) et ses virages (cap), mais garde
 	# son propre regard : à la souris, ou la tête dans le casque.
 	var y := _yaw_at(_s)
@@ -428,7 +478,7 @@ func _process(delta: float) -> void:
 		ax.rotation.x = fposmod(ax.rotation.x - _v * delta / WHEEL_R, TAU)
 	var tc := Time.get_ticks_msec() * 0.001
 	_candles.light_energy = 0.7 + 0.1 * sin(tc * 9.0) + 0.07 * sin(tc * 23.0 + 1.0)
-	var on_chain := _chain[clampi(int(_s / STEP), 0, _chain.size() - 1)] == 1 and _started and not _done
+	var on_chain := _chain[clampi(int(_s / STEP), 0, _chain.size() - 1)] == 1 and _started and not _done and _v > 0.3
 	if _rumble:
 		_rumble.pitch_scale = 0.5 + _v / 14.0
 		_rumble.volume_db = linear_to_db(clampf(_v / 8.0, 0.05, 1.0)) - (14.0 if on_chain else 6.0)
@@ -453,6 +503,31 @@ func _place_wagon() -> void:
 	var curv := wrapf(_yaw_at(_s + 2.0) - _yaw_at(_s - 2.0), -PI, PI) / 4.0
 	var roll := clampf(curv * _v * _v * 0.025, -0.75, 0.75)
 	_wagon_body.rotation.z = lerpf(_wagon_body.rotation.z, roll, 0.15)
+	# Secousse (coup de griffe, choc) : le wagon tremble, jamais la vue.
+	_choc = maxf(0.0, _choc - 0.02)
+	var t := Time.get_ticks_msec() * 0.001
+	_wagon_body.position = Vector3(sin(t * 47.0), absf(sin(t * 61.0)), 0.0) * 0.05 * _choc
+
+
+func secousse(force: float) -> void:
+	_choc = maxf(_choc, force)
+
+
+## Où en est le wagon, en mètres de trajet.
+func pos_rail() -> float:
+	return _s
+
+
+## Là où la Bête finit sa chute, au fond de la gare.
+func fond_gare() -> float:
+	return _fin + 9.5
+
+
+func bete_vaincue() -> void:
+	kills += 1
+	spawned += 1
+	Sauvegarde.tues += 1
+	player.message("Le coeur a éclaté !", 2.5)
 
 
 func _seat() -> Vector3:
@@ -462,7 +537,8 @@ func _seat() -> Vector3:
 func _finish() -> void:
 	_done = true
 	_v = 0.0
-	var msg := "Fin du voyage !\nMonstres vaincus : %d sur %d" % [kills, spawned]
+	bete.dernier_souffle()
+	var msg := "La bête est morte. Fin du voyage !\nMonstres vaincus : %d sur %d" % [kills, spawned]
 	print("[Grand8] %s" % msg.replace("\n", " "))
 	player.message(msg, 6.0)
 	await get_tree().create_timer(6.0).timeout
@@ -596,14 +672,20 @@ func _apply_nodes(root: Node3D, nodes: Array) -> void:
 					light.set_meta("broken", true)
 				root.add_child(light)
 			"texte":
-				var lb := Label3D.new()
-				lb.text = nd[1]
-				lb.font_size = 100
-				lb.pixel_size = 0.005
-				lb.modulate = Color(0.45, 0.01, 0.0)
-				lb.shaded = true
+				var lb := _mot(nd[1])
 				lb.transform = nd[2]
 				root.add_child(lb)
+
+
+## Un mot écrit au sang sur un mur.
+static func _mot(txt: String) -> Label3D:
+	var lb := Label3D.new()
+	lb.text = txt
+	lb.font_size = 100
+	lb.pixel_size = 0.005
+	lb.modulate = Color(0.45, 0.01, 0.0)
+	lb.shaded = true
+	return lb
 
 
 ## Calcul d'un morceau (fil à part : aucun noeud, aucun appel au rendu).
@@ -689,6 +771,12 @@ func _plan_chunk(ci: int, out: Dictionary) -> void:
 		_near_miss(nodes, surf, tn, i, p0, r0, th, rng)
 		# Décor du thème.
 		_decorate(nodes, surf, tn, i, p0, r0, th, rng)
+	if b == _pts.size() - 1:
+		# Le fond de la gare : c'est là que la Bête finit sa chute.
+		var e := _pts[b]
+		var er := _right(_yaw[b]) * 6.0
+		_quad(_st(surf, _mat("gare", "mur")), [e - er, e + er, e + er + Vector3(0, 6, 0), e - er + Vector3(0, 6, 0)],
+			-_fwd(_yaw[b]), [Vector2(0, 0), Vector2(4.8, 0), Vector2(4.8, 2.4), Vector2(0, 2.4)])
 	for mat: Material in surf:
 		var st: SurfaceTool = surf[mat]
 		st.generate_tangents()
@@ -749,7 +837,7 @@ func _decorate(nodes: Array, surf: Dictionary, tn: String, i: int, p: Vector3, r
 				var sd := 1.0 if (i / 6) % 2 == 0 else -1.0
 				_mesh(nodes, Asile.meshes["lits"], p + r * (w - 1.1) * sd, yaw + (PI * 0.5 if sd > 0 else -PI * 0.5))
 			if i % 37 == 5:
-				var txt: String = ["TROP TARD", "DEMI-TOUR", "ILS T'ATTENDENT", "AU SECOURS"][rng.randi_range(0, 3)]
+				var txt: String = MOTS[rng.randi_range(0, 3)]
 				var sd := 1.0 if rng.randf() < 0.5 else -1.0
 				nodes.append(["texte", txt, Transform3D(Basis(Vector3.UP, yaw - sd * PI * 0.5), p + r * (w - 0.02) * sd + Vector3(0, 1.8, 0))])
 		"labo":
@@ -775,7 +863,8 @@ func _decorate(nodes: Array, surf: Dictionary, tn: String, i: int, p: Vector3, r
 				_box(_st(surf, _mats["pierre"]), q + Vector3(0, 0.45, 0), Vector3(0.6, 0.9, 0.14), yaw + rng.randf_range(-0.3, 0.3))
 		"enfer":
 			if i % 3 == 0:
-				var q := p + r * rng.randf_range(-w + 0.5, w - 0.5)
+				# Sur les côtés : le milieu est à la Bête.
+				var q := p + r * rng.randf_range(3.0, w - 0.5) * (1.0 if rng.randf() < 0.5 else -1.0)
 				var ln := rng.randf_range(1.0, 3.5)
 				_box(_st(surf, _mats["chaine"]), q + Vector3(0, float(th["h"]) - ln * 0.5, 0), Vector3(0.05, ln, 0.05), yaw)
 				if rng.randf() < 0.25:
@@ -854,6 +943,8 @@ func _near_miss(nodes: Array, surf: Dictionary, tn: String, i: int, p: Vector3, 
 			if ln > 0.2:
 				_box(_st(surf, _mat(tn, "mur")), p + Vector3(0, BEAM + ln * 0.5, 0) + r * rng.randf_range(-0.3, 0.3), Vector3(0.9, ln, 0.7), yaw + rng.randf_range(-0.4, 0.4))
 		"enfer":
+			if (i / every) % 2 == 0:
+				return                    # moins serrés : il faut voir la Bête pour viser
 			# Un pendu juste à côté de la tête (le wagon fait 1,3 m de large).
 			var sd := 1.0 if rng.randf() < 0.5 else -1.0
 			var q := p + r * 1.15 * sd
@@ -1237,6 +1328,10 @@ func vitrine(v: Vitrine) -> void:
 	for a: Mesh in Nature.arbres:
 		v.maillage(a)
 	v.maillage(_pendu)
+	v.modele(Bete.corps(), 9.0)
+	# Les mots au sang de l'asile : leur matière et leurs lettres (v35).
+	for txt: String in MOTS:
+		v.texte(_mot(txt))
 	v.maillage(Kit.mesh_lamp, Asile.mat_neon)
 	v.maillage(Kit.mesh_lamp, Kit.mat_lamp)
 	v.copier(self)

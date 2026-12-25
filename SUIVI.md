@@ -576,3 +576,18 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Forêt du grand huit : arbres morts (outils/blender/arbre.py, Nature.arbres, écorce photo) à la place des troncs de 1 m avec un feuillage qui flottait à 5 m ; près du rail, des pendus aux branches. Brume plus claire (sans lampe en plus). Sol corrigé (Grand8._open_floor) : dans les virages serrés, la bande de 40 m se retournait et laissait des trous. Les arbres verts des ruines (niveau 4) ne changent pas.
 - Testé dans le cloud : grand huit en entier, niveaux 1, 4 et 6, sans erreur de script ; photos vérifiées. À mesurer au casque : la forêt et les cuves (plus de triangles qu'avant).
 - Reste pour Blender : meubles de l'asile (lits, fauteuils, baignoires, brancards), arbres des ruines.
+
+## v35 (2026-12-25) : la Bête, boss du grand huit (demande de Tibo : « Oui je veux bien »)
+
+- Test au casque de la v34 (journal du 25/12, Quest Link à 72 Hz) : « tout est plutôt fluide », 1,26 % d'images en retard. Deux défauts : 36 images/s pendant 4 à 5 s au départ, à-coups juste avant la forêt.
+- La Bête de la gorge rouge (scripts/enemies/bete.gd, outils/blender/bete.py, assets/modeles/bete/) : géante à six bras, crâne cornu, 14 560 triangles, un seul maillage, une seule matière 2048. Elle double le wagon au plafond, se laisse tomber devant et galope à reculons face au joueur (il joue assis : jamais à se retourner).
+  - Phase 1 : six yeux, 3 balles chacun. Phase 2 : coeur dans la gueule, 14 balles. Signal (bras levé, rugissement) puis griffe, 15 dégâts ; 3 touches pendant le signal la font reculer.
+  - Elle bloque la chaîne de la dernière montée, 12 m avant le sommet, tant qu'elle vit : le combat n'est pas limité en temps.
+  - Morte, elle dévale la pente et s'écrase au fond de la gare (52 m, nouveau mur du fond, le wagon s'arrête 17 m avant : BUTOIR).
+  - Mort du joueur face à elle : on repart 20 m avant son antre (Grand8.reprise), pas du début.
+  - Pas de collision physique : le pistolet interroge Gun.cible (Bete.tir), calcul exact dans le même repère que l'image.
+- Gorge rouge : plus de petits monstres (dens 0), pendus écartés du milieu, dernière descente plus raide (-18 m).
+- Netteté dans le casque (Perf._update_scale) : départ à 1,10 au lieu de 1,40 (ultra PC), baisse rapide si une image sur deux est en retard, images ignorées juste après un changement, baisse seulement si la carte graphique est chargée, remontée au plus toutes les 15 s. Cause supposée des à-coups avant la forêt : chaque changement de netteté coûtait un à-coup, qui la faisait baisser encore une seconde après. À confirmer au casque : lignes « [Perf] netteté a -> b ».
+- Vitrine : la Bête et les mots au sang de l'asile sont préparés derrière le noir. squelette.gd : rotation des os, commune au chien et à la Bête.
+- Essais : `--rail_depart=1640` (juste avant la Bête), `--bete_essai` (les balles ne lui font rien), `--mortel`.
+- Testé dans le cloud : grand huit en entier, combat complet, blocage de la chaîne, mort et reprise, niveaux 1, 3, 4 et 6, sans erreur de script ; images vérifiées. Pas encore testé sur le PC ni au casque.

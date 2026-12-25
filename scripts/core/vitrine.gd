@@ -111,6 +111,12 @@ func modele(n: Node3D, aabb_size: float) -> void:
 	add_child(n)
 
 
+## Un texte 3D (matière et lettres préparées).
+func texte(l: Label3D) -> void:
+	_placer(l, 0.02)
+	add_child(l)
+
+
 func compte() -> int:
 	return _n
 

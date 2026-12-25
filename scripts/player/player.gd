@@ -622,6 +622,10 @@ func _bench_aim(delta: float) -> void:
 			if space.intersect_ray(qb).is_empty():
 				target = ap
 				has_target = true
+	# La Bête du grand huit : son point faible, dès qu'elle est devant.
+	if best == null and Grand8.bete and Grand8.bete.en_combat():
+		target = Grand8.bete.aim_point()
+		has_target = true
 	if has_target:
 		var look := head.global_transform.looking_at(target, Vector3.UP)
 		head.global_transform = head.global_transform.interpolate_with(look, 8.0 * delta)

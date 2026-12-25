@@ -19,7 +19,7 @@ static var _scene: PackedScene
 static var _mat: StandardMaterial3D
 
 var _skel: Skeleton3D
-var _bones := {}                 # nom -> [index, axe x, axe y, axe z, repos]
+var _os: Squelette
 var _head_x := 0.0
 var _roll := 0.0
 var _phase := 0.0
@@ -40,24 +40,11 @@ func _init() -> void:
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		mi.material_override = _mat
 		mi.visibility_range_end = Zombie.VIEW_DIST
-	# Les axes du chien (droite, haut, arrière) vus depuis chaque os : on peut
-	# ensuite tourner n'importe quel os autour des axes du corps.
-	for i in _skel.get_bone_count():
-		var par := _skel.get_bone_parent(i)
-		var b := (_skel.get_bone_global_rest(par).basis if par >= 0 else Basis()).orthonormalized().inverse()
-		_bones[_skel.get_bone_name(i)] = [i, b * Vector3.RIGHT, b * Vector3.UP, b * Vector3.BACK,
-			_skel.get_bone_rest(i).basis.get_rotation_quaternion()]
+	_os = Squelette.new(_skel)
 
 
-## Tourne un os autour des axes du corps (x = plier, y = tourner, z = pencher).
 func _pose(bone: StringName, x: float, y := 0.0, z := 0.0) -> void:
-	var b: Array = _bones[bone]
-	var q := Quaternion(b[1], x)
-	if y != 0.0:
-		q = Quaternion(b[2], y) * q
-	if z != 0.0:
-		q = Quaternion(b[3], z) * q
-	_skel.set_bone_pose_rotation(b[0], q * (b[4] as Quaternion))
+	_os.pose(bone, x, y, z)
 
 
 ## Remet le chien debout (il sort de la réserve).

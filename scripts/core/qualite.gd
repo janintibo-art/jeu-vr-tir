@@ -55,11 +55,12 @@ static func texture_filter() -> BaseMaterial3D.TextureFilter:
 
 ## Résolution dans le casque : [minimum, départ, maximum] (1,0 = résolution
 ## normale du Quest 3). Perf monte ou descend dans cet intervalle selon la
-## marge du GPU.
+## marge du GPU. On part bas (v35) : mesuré au casque sur une RTX 4070, 1,4
+## au départ faisait ramer les premières secondes.
 static func vr_scale() -> Array:
 	if pc_plus:
-		return [[1.0, 1.0, 1.0], [1.0, 1.1, 1.3], [1.0, 1.2, 1.5], [1.0, 1.4, 1.7]][niveau]
-	return [[0.8, 0.9, 1.0], [0.85, 1.0, 1.15], [0.9, 1.1, 1.3], [0.9, 1.15, 1.4]][niveau]
+		return [[1.0, 1.0, 1.0], [1.0, 1.1, 1.3], [1.0, 1.1, 1.5], [1.0, 1.1, 1.7]][niveau]
+	return [[0.8, 0.9, 1.0], [0.85, 1.0, 1.15], [0.9, 1.0, 1.3], [0.9, 1.0, 1.4]][niveau]
 
 
 ## Réglages de l'ambiance (appelé une fois, l'environnement est partagé).

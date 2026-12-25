@@ -35,6 +35,7 @@ var _scale_max := 1.0
 var _scale_t := 0.0
 var _scale_frames := 0
 var _scale_late := 0
+var _scale_wait := 0.0    # après une baisse, on attend avant de remonter
 
 
 func _ready() -> void:
@@ -70,27 +71,45 @@ func enable_dynamic_scale(lo: float, start: float, hi: float) -> void:
 	print("[Perf] Résolution dynamique : %.2f (de %.2f à %.2f)" % [start, lo, hi])
 
 
+## v35 : changer la résolution oblige la carte graphique à refaire toutes ses
+## images de travail, ce qui peut coûter un à-coup. Cet à-coup faisait baisser
+## la résolution encore, une seconde après (journal du 25/12 : à-coups espacés
+## d'une seconde juste avant la forêt). Maintenant : on ne compte pas les images
+## qui suivent un changement, on ne baisse que si c'est bien la carte graphique
+## qui est chargée, et on remonte rarement.
 func _update_scale(delta: float, late: bool) -> void:
+	_scale_wait -= delta
 	_scale_t += delta
+	if _scale_t < 0.0:
+		return                          # juste après un changement
 	_scale_frames += 1
 	if late:
 		_scale_late += 1
-	if _scale_t < 1.0:
+	var charge := _gpu_ms / frame_budget_ms
+	# Une image sur deux en retard : on n'attend pas une seconde entière (le
+	# départ du grand huit restait à 36 images par seconde pendant 4 à 5 s).
+	var urgence := _scale_t > 0.25 and _scale_late * 2 > _scale_frames and charge > 0.9
+	if _scale_t < 1.0 and not urgence:
 		return
 	var vp := get_viewport()
 	var sc := vp.scaling_3d_scale
 	var late_pct := 100.0 * float(_scale_late) / maxf(1.0, float(_scale_frames))
 	var want := sc
-	if late_pct > 2.0 or _gpu_ms > frame_budget_ms * 0.85:
+	if urgence:
+		want = sc - 0.15
+	elif charge > 0.92 or (late_pct > 4.0 and charge > 0.75):
 		want = sc - 0.05
-	elif _gpu_ms > 0.05 and _gpu_ms < frame_budget_ms * 0.65 and _scale_late == 0 and Streamer.pending_count() == 0:
-		want = sc + 0.025
+	elif _gpu_ms > 0.05 and charge < 0.6 and _scale_late == 0 and _scale_wait <= 0.0 and Streamer.pending_count() == 0:
+		want = sc + 0.05
 	want = clampf(want, _scale_min, _scale_max)
-	if absf(want - sc) > 0.001:
-		vp.scaling_3d_scale = want
 	_scale_t = 0.0
 	_scale_frames = 0
 	_scale_late = 0
+	if absf(want - sc) > 0.001:
+		vp.scaling_3d_scale = want
+		_scale_t = -0.4
+		_scale_wait = 15.0
+		print("[Perf] netteté %.2f -> %.2f (GPU %.1f ms) à %.1f s" % [sc, want, _gpu_ms, Time.get_ticks_msec() / 1000.0])
 
 
 func _process(delta: float) -> void:

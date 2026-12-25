@@ -25,6 +25,9 @@ var _count: Label3D
 var _shown := -1
 ## Appelé quand on tire à vide (pour afficher l'aide au rechargement).
 var on_empty := Callable()
+## Cible sans collision physique (la Bête du grand huit) : reçoit le départ de
+## la balle, sa direction et la distance du mur ; renvoie true si elle a touché.
+static var cible := Callable()
 
 
 func _ready() -> void:
@@ -183,6 +186,9 @@ func fire() -> bool:
 		var ex: Array[RID] = [shooter.get_rid()]
 		query.exclude = ex
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var wall := from.distance_to(hit["position"]) if not hit.is_empty() else RANGE
+	if cible.is_valid() and cible.call(from, dir, wall):
+		return true
 	if not hit.is_empty():
 		var col: Object = hit["collider"]
 		var pos: Vector3 = hit["position"]

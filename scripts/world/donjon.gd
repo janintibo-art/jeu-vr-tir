@@ -885,6 +885,8 @@ func _on_player_died() -> void:
 	player.message("Tu es mort...", 3.5)
 	await player.fade(1.0, 1.5)
 	await get_tree().create_timer(2.0).timeout
+	if _rail:
+		_rail.garder_reprise()         # mort face à la Bête : on repart juste avant elle
 	start_level(level)
 	_busy = false
 	player.message("On recommence...", 2.0)
