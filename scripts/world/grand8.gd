@@ -30,7 +30,6 @@ const GRAV := 8.3           # gravité utile (9,81 moins les frottements)
 const VMAX := 24.0          # vitesse maximale (m/s), environ 86 km/h
 const CHAIN_V := 3.5        # vitesse de la chaîne dans les montées
 const MAX_ZOMBIES := 14
-const WAGON := "res://assets/modeles/wagon/"
 const WHEEL_R := 0.157      # rayon des roues du wagon (m)
 const BEAM := 2.5           # bas des poutres qui frôlent la tête (au-dessus du rail)
 
@@ -52,7 +51,7 @@ const THEMES := {
 		"brume": Color(0.02, 0.025, 0.03), "dens": 16.0, "lampes": 7.0, "lumiere": Color(0.72, 0.9, 1.0),
 		"mix": {"zombie": 0.75, "colosse": 0.1, "cracheur": 0.15}},
 	"foret": {"w": 40.0, "h": 0.0, "sol": 0.0, "murs": false, "toit": false, "v": 10.0, "ouvert": true,
-		"brume": Color(0.05, 0.07, 0.1), "dens": 18.0, "lampes": 0.0, "lumiere": Color(0.6, 0.7, 1.0),
+		"brume": Color(0.12, 0.165, 0.225), "dens": 18.0, "lampes": 0.0, "lumiere": Color(0.6, 0.7, 1.0),
 		"mix": {"zombie": 0.5, "chien": 0.35, "colosse": 0.15}},
 	"grotte": {"w": 2.0, "h": 3.1, "sol": 0.0, "murs": true, "toit": true, "v": 11.0,
 		"brume": Color(0.004, 0.003, 0.002), "dens": 20.0, "lampes": 0.0, "lumiere": Color(0.5, 0.35, 0.25),
@@ -124,6 +123,7 @@ var _chunks := {}                     # index -> Node3D
 var _wagon: Node3D
 var _wagon_body: Node3D
 var _counter: Label3D
+var _pendu: Mesh                      # mort pendu (Blender, voir Labo.corps)
 var _axles: Array[MeshInstance3D] = []  # les 2 essieux : ils tournent avec la vitesse
 var _candles: OmniLight3D             # lueur des bougies (vacille)
 var _vignette: ShaderMaterial
@@ -643,7 +643,10 @@ func _plan_chunk(ci: int, out: Dictionary) -> void:
 		# Sol (ou fond du gouffre).
 		var fl := [p0 - r0 * w0 + Vector3(0, f0, 0), p0 + r0 * w0 + Vector3(0, f0, 0),
 			p1 + r1 * w1 + Vector3(0, f1, 0), p1 - r1 * w1 + Vector3(0, f1, 0)]
-		_quad(_st(surf, _mat(tn, "sol")), fl, Vector3.UP, [Vector2(u0, 0), Vector2(u0, w0 * 0.8), Vector2(u1, w1 * 0.8), Vector2(u1, 0)])
+		if th["murs"]:
+			_quad(_st(surf, _mat(tn, "sol")), fl, Vector3.UP, [Vector2(u0, 0), Vector2(u0, w0 * 0.8), Vector2(u1, w1 * 0.8), Vector2(u1, 0)])
+		else:
+			_open_floor(_st(surf, _mat(tn, "sol")), i, p0 + Vector3(0, f0, 0), p1 + Vector3(0, f1, 0), r0, r1, w0)
 		col.append_array(PackedVector3Array([fl[0], fl[1], fl[2], fl[0], fl[2], fl[3]]))
 		if f0 < -0.5:
 			# Pont : un tablier étroit sous le rail, et des pylônes jusqu'en bas.
@@ -683,7 +686,7 @@ func _plan_chunk(ci: int, out: Dictionary) -> void:
 		if i > 0 and _theme[i - 1] != _theme[i] and THEMES[_theme_names[_theme[i - 1]]].get("ouvert", false) and not th.get("ouvert", false):
 			_cave_mouth(surf, tn, p0, r0, _yaw[i], w0, h0, f0)
 		# Ce qui frôle la tête.
-		_near_miss(surf, tn, i, p0, r0, th, rng)
+		_near_miss(nodes, surf, tn, i, p0, r0, th, rng)
 		# Décor du thème.
 		_decorate(nodes, surf, tn, i, p0, r0, th, rng)
 	for mat: Material in surf:
@@ -691,6 +694,33 @@ func _plan_chunk(ci: int, out: Dictionary) -> void:
 		st.generate_tangents()
 		(out["meshes"] as Array).append([mat, st.commit_to_arrays()])
 	out["col"] = col
+
+
+## Sol d'un décor sans murs (forêt), plus large que le rayon des virages :
+## au-delà du centre du virage la bande se retourne, et on voyait des rayures
+## vides. On la coupe au centre et on remet l'autre moitié à l'endroit. La
+## texture suit le monde (x, z) : les bandes qui se recouvrent sont identiques.
+func _open_floor(st: SurfaceTool, i: int, c0: Vector3, c1: Vector3, r0: Vector3, r1: Vector3, w: float) -> void:
+	var turn := wrapf(_yaw[i + 1] - _yaw[i], -PI, PI)
+	var radius := STEP / maxf(absf(turn), 0.0001)
+	for sd: float in [-1.0, 1.0]:
+		# Virage à gauche (turn > 0) : le centre est du côté gauche (sd = -1).
+		var cuts: Array[float] = [0.0, w]
+		if turn * sd < 0.0 and radius < w:
+			cuts = [0.0, radius, w]
+		for k in cuts.size() - 1:
+			var q: Array = [c0 + r0 * cuts[k] * sd, c0 + r0 * cuts[k + 1] * sd, c1 + r1 * cuts[k + 1] * sd, c1 + r1 * cuts[k] * sd]
+			for t: Array in [[0, 1, 2], [0, 2, 3]]:
+				var area := ((q[t[1]] - q[t[0]]) as Vector3).cross(q[t[2]] - q[t[0]]).y
+				if absf(area) < 0.0001:
+					continue              # au centre du virage : triangle vide
+				if area > 0.0:
+					t = [t[0], t[2], t[1]]
+				for j: int in t:
+					var v: Vector3 = q[j]
+					st.set_normal(Vector3.UP)
+					st.set_uv(Vector2(v.x, v.z) / 2.5)
+					st.add_vertex(v)
 
 
 ## Objets propres à chaque décor : étais de mine, lits de l'asile, cuves du
@@ -732,8 +762,13 @@ func _decorate(nodes: Array, surf: Dictionary, tn: String, i: int, p: Vector3, r
 					var d := rng.randf_range(5.0, 36.0)
 					var q := p + r * d * sd + Vector3(0, fy, 0)
 					var k := rng.randf_range(0.8, 1.5)
-					_mesh(nodes, Nature.mesh_trunk, q, rng.randf() * TAU, Vector3.ONE * k)
-					_mesh(nodes, Nature.mesh_crown, q + Vector3(0, 5.0 * k, 0), rng.randf() * TAU, Vector3.ONE * k)
+					# Arbres morts (Blender) ; près du rail, un mort pend parfois
+					# à la grosse branche (3,4 m de haut, 1,3 m à droite du tronc).
+					var pendu := d < 14.0 and rng.randf() < 0.45
+					var a := rng.randf() * TAU
+					_mesh(nodes, Nature.arbres[0 if pendu else rng.randi_range(0, 1)], q, a, Vector3.ONE * k)
+					if pendu:
+						_mesh(nodes, _pendu, q + Vector3(1.3, 0, 0).rotated(Vector3.UP, a) * k + Vector3(0, 3.4 * k - 0.74, 0), rng.randf() * TAU)
 			if i % 5 == 0:
 				var sd := 1.0 if rng.randf() < 0.5 else -1.0
 				var q := p + r * rng.randf_range(3.0, 9.0) * sd + Vector3(0, fy, 0)
@@ -745,7 +780,7 @@ func _decorate(nodes: Array, surf: Dictionary, tn: String, i: int, p: Vector3, r
 				_box(_st(surf, _mats["chaine"]), q + Vector3(0, float(th["h"]) - ln * 0.5, 0), Vector3(0.05, ln, 0.05), yaw)
 				if rng.randf() < 0.25:
 					# Un corps pendu au bout de la chaîne.
-					_box(_st(surf, _mats["chair"]), q + Vector3(0, float(th["h"]) - ln - 0.7, 0), Vector3(0.4, 1.3, 0.25), yaw + rng.randf())
+					_mesh(nodes, _pendu, q + Vector3(0, float(th["h"]) - ln - 0.72, 0), rng.randf() * TAU)
 		"grotte":
 			# Stalagmites et stalactites le long des parois.
 			if i % 3 == 0:
@@ -793,7 +828,7 @@ func _cave_mouth(surf: Dictionary, tn: String, p: Vector3, r: Vector3, yaw: floa
 ## mine, tuyaux du labo, roches de la grotte, corps pendus de l'enfer. Le bas
 ## reste à BEAM m au-dessus du rail (la tête est vers 2 m) : ça frôle sans
 ## jamais toucher. Plus serrés là où le wagon va vite.
-func _near_miss(surf: Dictionary, tn: String, i: int, p: Vector3, r: Vector3, th: Dictionary, rng: RandomNumberGenerator) -> void:
+func _near_miss(nodes: Array, surf: Dictionary, tn: String, i: int, p: Vector3, r: Vector3, th: Dictionary, rng: RandomNumberGenerator) -> void:
 	if _chain[i] or i < 30:
 		return
 	var every := 11 if _speed[i] > 13.0 else 19
@@ -822,9 +857,10 @@ func _near_miss(surf: Dictionary, tn: String, i: int, p: Vector3, r: Vector3, th
 			# Un pendu juste à côté de la tête (le wagon fait 1,3 m de large).
 			var sd := 1.0 if rng.randf() < 0.5 else -1.0
 			var q := p + r * 1.15 * sd
-			_box(_st(surf, _mats["chaine"]), q + Vector3(0, (h + 2.2) * 0.5, 0), Vector3(0.05, h - 2.2, 0.05), yaw)
-			_box(_st(surf, _mats["chair"]), q + Vector3(0, 1.55, 0), Vector3(0.38, 1.3, 0.24), yaw + rng.randf())
-			_box(_st(surf, _mats["chair"]), q + Vector3(0, 2.35, 0), Vector3(0.22, 0.26, 0.22), yaw + rng.randf())
+			var top := 2.45               # haut de la chaîne du mort (tête vers 2,2 m)
+			_box(_st(surf, _mats["chaine"]), q + Vector3(0, (h + top) * 0.5, 0), Vector3(0.05, h - top, 0.05), yaw)
+			# Tourné vers le wagon qui arrive : on voit son visage passer.
+			_mesh(nodes, _pendu, q + Vector3(0, top - 0.74, 0), yaw + PI + rng.randf_range(-0.5, 0.5))
 
 
 func _st(surf: Dictionary, mat: Material) -> SurfaceTool:
@@ -894,6 +930,7 @@ func _make_materials() -> void:
 	Asile.init()
 	Labo.init()
 	Nature.init()
+	_pendu = Labo.corps["Pendu"]
 	var rock := Kit.mat_wall.duplicate() as StandardMaterial3D
 	rock.uv1_scale = Vector3.ONE
 	var cave_floor := Kit.mat_floor.duplicate() as StandardMaterial3D
@@ -964,7 +1001,7 @@ func _update_theme(delta: float) -> void:
 	env.background_color = env.background_color.lerp(fog if (dehors or tn == "gouffre") else Color(0.005, 0.004, 0.004), k)
 	env.fog_density = lerpf(env.fog_density, 0.045 if dehors else (0.009 if tn == "gouffre" else (0.09 if grotte else 0.06)), k)
 	env.ambient_light_color = env.ambient_light_color.lerp((th["lumiere"] as Color) * 0.5, k)
-	env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.5 if dehors else (0.08 if grotte else 0.32), k)
+	env.ambient_light_energy = lerpf(env.ambient_light_energy, 1.0 if dehors else (0.08 if grotte else 0.32), k)
 
 
 # =====================================================================
@@ -1047,14 +1084,13 @@ func _build_wagon() -> void:
 	add_child(_wagon)
 	_wagon_body = Node3D.new()
 	_wagon.add_child(_wagon_body)
-	var mat := _wagon_material()
-	var model := (load(WAGON + "wagon.glb") as PackedScene).instantiate()
+	var mat := Kit.cuit("wagon")
+	var model := Kit.maillages("res://assets/modeles/wagon/wagon.glb")
 	var body := MeshInstance3D.new()
-	body.mesh = (model.find_child("Caisse") as MeshInstance3D).mesh
+	body.mesh = model["Caisse"]
 	body.material_override = mat
 	_wagon_body.add_child(body)
-	var axle: Mesh = (model.find_child("Essieu") as MeshInstance3D).mesh
-	model.free()
+	var axle: Mesh = model["Essieu"]
 	for sz: float in [-0.6, 0.6]:
 		var ax := MeshInstance3D.new()
 		ax.mesh = axle
@@ -1089,33 +1125,6 @@ func _build_wagon() -> void:
 	_candles.light_energy = 0.7
 	_candles.omni_range = 2.3
 	_wagon_body.add_child(_candles)
-
-
-## Images cuites dans Blender : couleur, relief, orm (ombre, rugosité, métal
-## dans une seule image) et lueur (bougies, yeux, phare).
-func _wagon_material() -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = load(WAGON + "couleur.jpg")
-	m.normal_enabled = true
-	m.normal_texture = load(WAGON + "normal.jpg")
-	# Une seule image pour trois réglages : rouge = ombre, vert = rugosité,
-	# bleu = métal.
-	var orm: Texture2D = load(WAGON + "orm.jpg")
-	m.ao_enabled = true
-	m.ao_texture = orm
-	m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	m.roughness = 1.0
-	m.roughness_texture = orm
-	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
-	m.metallic = 1.0
-	m.metallic_texture = orm
-	m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
-	m.emission_enabled = true
-	m.emission = Color.BLACK
-	m.emission_texture = load(WAGON + "lueur.jpg")
-	m.emission_energy_multiplier = 2.5
-	m.texture_filter = Qualite.texture_filter()
-	return m
 
 
 ## Bruit de roulement : un bruit grave fabriqué en code, joué en boucle, plus
@@ -1225,8 +1234,9 @@ func vitrine(v: Vitrine) -> void:
 		v.matiere(m)
 	v.maillage(Asile.meshes.get("lits"))
 	v.maillage(Labo.meshes.get("cuves"))
-	v.maillage(Nature.mesh_trunk)
-	v.maillage(Nature.mesh_crown)
+	for a: Mesh in Nature.arbres:
+		v.maillage(a)
+	v.maillage(_pendu)
 	v.maillage(Kit.mesh_lamp, Asile.mat_neon)
 	v.maillage(Kit.mesh_lamp, Kit.mat_lamp)
 	v.copier(self)

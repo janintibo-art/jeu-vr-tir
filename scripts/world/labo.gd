@@ -18,6 +18,8 @@ static var _m_dark: StandardMaterial3D       # métal peint sombre
 static var _m_white: StandardMaterial3D      # plan de travail
 static var _m_liquid: StandardMaterial3D     # liquide vert lumineux des cuves
 static var _m_body: StandardMaterial3D       # corps flottant dans la cuve
+static var corps := {}                   # morts faits dans Blender : « Noye », « Pendu »
+static var corps_mat: StandardMaterial3D
 static var _m_led_g: StandardMaterial3D
 static var _m_led_r: StandardMaterial3D
 static var _m_flask: StandardMaterial3D
@@ -78,7 +80,11 @@ static func init() -> void:
 	_m_liquid.emission_energy_multiplier = 0.45
 	_m_liquid.roughness = 0.05
 	_m_liquid.metallic_specular = 1.0
-	_m_body = Asile._mat(Color(0.5, 0.52, 0.42), 0.6, 0.0)
+	corps_mat = Kit.cuit("corps")
+	corps = Kit.maillages("res://assets/modeles/corps/corps.glb")
+	for m: Mesh in corps.values():
+		m.surface_set_material(0, corps_mat)
+	_m_body = corps_mat.duplicate() as StandardMaterial3D
 	_m_body.emission_enabled = true
 	_m_body.emission = Color(0.05, 0.16, 0.06)
 	_m_led_g = _glow(Color(0.2, 1.0, 0.35))
@@ -152,16 +158,8 @@ static func _tank() -> ArrayMesh:
 		[Asile._cyl(0.08, 0.5, 8), Asile._at(Vector3(0.25, 2.9, 0.2))],
 	]
 	var liquid := [[Asile._cyl(0.55, 2.15, 16), Asile._at(Vector3(0, 1.425, 0))]]
-	# Le corps : tronc, tête, bras pendants (légèrement penché).
-	var lean := Basis(Vector3.RIGHT, 0.12)
-	var body := [
-		[Asile._box(Vector3(0.36, 0.7, 0.22)), Asile._at(Vector3(0, 1.55, 0), lean)],
-		[Asile._box(Vector3(0.2, 0.24, 0.22)), Asile._at(Vector3(0, 2.05, 0.06), Basis(Vector3.RIGHT, 0.5))],
-		[Asile._box(Vector3(0.09, 0.62, 0.09)), Asile._at(Vector3(0.24, 1.45, 0.03), Basis(Vector3.FORWARD, 0.15))],
-		[Asile._box(Vector3(0.09, 0.62, 0.09)), Asile._at(Vector3(-0.24, 1.45, 0.03), Basis(Vector3.FORWARD, -0.15))],
-		[Asile._box(Vector3(0.12, 0.75, 0.12)), Asile._at(Vector3(0.1, 0.85, -0.04))],
-		[Asile._box(Vector3(0.12, 0.7, 0.12)), Asile._at(Vector3(-0.1, 0.88, 0.06), Basis(Vector3.RIGHT, 0.2))],
-	]
+	# Le corps (Blender, outils/blender/corps.py) : il flotte, mi-assis.
+	var body := [[corps["Noye"], Asile._at(Vector3(0, 1.62, 0), Basis(Vector3.UP, 0.4))]]
 	# Le corps d'abord, le liquide (transparent) par-dessus.
 	return Asile._build({_m_steel: steel, _m_body: body, _m_liquid: liquid})
 

@@ -19,6 +19,7 @@ static var mat_path: StandardMaterial3D
 
 static var mesh_trunk: CylinderMesh
 static var mesh_crown: ArrayMesh
+static var arbres: Array[Mesh] = []   # arbres morts (Blender, outils/blender/arbre.py)
 static var mesh_bush: ArrayMesh
 static var mesh_grass: ArrayMesh
 static var mesh_ivy: QuadMesh
@@ -162,6 +163,10 @@ static func init() -> void:
 	mesh_trunk.material = mat_bark
 
 	mesh_crown = _blob(1.0, 10, 6, 11, 0.32, mat_leaves)
+	var am := Kit.maillages("res://assets/modeles/arbres/arbres.glb")
+	for n: String in ["Arbre1", "Arbre2"]:
+		(am[n] as Mesh).surface_set_material(0, mat_bark)
+		arbres.append(am[n])
 	mesh_bush = _blob(1.0, 8, 4, 23, 0.25, mat_leaves)
 	mesh_grass = _grass_clump(7)
 

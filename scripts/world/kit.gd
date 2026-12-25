@@ -228,3 +228,41 @@ static func _noise_tex(freq: float) -> NoiseTexture2D:
 	tex.seamless = true
 	tex.noise = noise
 	return tex
+
+
+## Matière d'un modèle fait dans Blender (outils/blender) : les 4 images cuites
+## de assets/modeles/<nom>/ : couleur, normal (relief), orm (rouge = ombre,
+## vert = rugosité, bleu = métal) et lueur (facultative).
+static func cuit(nom: String, lueur := 2.5) -> StandardMaterial3D:
+	var base := "res://assets/modeles/%s/" % nom
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load(base + "couleur.jpg")
+	m.normal_enabled = true
+	m.normal_texture = load(base + "normal.jpg")
+	var orm: Texture2D = load(base + "orm.jpg")
+	m.ao_enabled = true
+	m.ao_texture = orm
+	m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.roughness = 1.0
+	m.roughness_texture = orm
+	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	m.metallic = 1.0
+	m.metallic_texture = orm
+	m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+	if ResourceLoader.exists(base + "lueur.jpg"):
+		m.emission_enabled = true
+		m.emission = Color.BLACK
+		m.emission_texture = load(base + "lueur.jpg")
+		m.emission_energy_multiplier = lueur
+	m.texture_filter = Qualite.texture_filter()
+	return m
+
+
+## Les maillages d'un .glb, par nom d'objet Blender.
+static func maillages(chemin: String) -> Dictionary:
+	var root := (load(chemin) as PackedScene).instantiate()
+	var out := {}
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		out[String(mi.name)] = mi.mesh
+	root.free()
+	return out
