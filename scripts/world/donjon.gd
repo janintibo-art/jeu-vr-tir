@@ -442,7 +442,7 @@ func _setup_sky() -> void:
 
 
 ## Les grands arbres autour des ruines : on les voit par-dessus les murs,
-## à moitié noyés dans la brume. 2 MultiMesh pour toute la forêt.
+## à moitié noyés dans la brume. 1 MultiMesh pour toute la forêt.
 func _build_forest() -> void:
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
@@ -452,7 +452,6 @@ func _build_forest() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242 + level
 	var trunks: Array[Transform3D] = []
-	var crowns: Array[Transform3D] = []
 	var margin := 26.0
 	var tries := 0
 	while trunks.size() < 150 and tries < 2000:
@@ -467,24 +466,19 @@ func _build_forest() -> void:
 			continue
 		var ht := rng.randf_range(7.0, 13.0)
 		var k := rng.randf_range(1.8, 3.0)
-		trunks.append(Transform3D(Basis.from_scale(Vector3(k, ht, k)), p + Vector3(0, ht * 0.5 - 1.0, 0)))
-		for c in 3:
-			var r := rng.randf_range(2.4, 4.2)
-			var cp := p + Vector3(rng.randf_range(-1.5, 1.5), ht - 1.0 + rng.randf_range(-1.0, 1.2), rng.randf_range(-1.5, 1.5))
-			crowns.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(r, r * 0.8, r)), cp))
-	for pair: Array in [[Nature.mesh_trunk, trunks], [Nature.mesh_crown, crowns]]:
-		var list: Array[Transform3D] = []
-		list.assign(pair[1])
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = pair[0]
-		mm.instance_count = list.size()
-		mm.buffer = DonjonBuilder._pack(list)
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.position = _origin
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_outside.add_child(mmi)
+		var e := ht / Nature.CHENE_H
+		var l := lerpf(e, k, 0.4)
+		trunks.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(l, e, l)), p + Vector3(0, -0.3, 0)))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = Nature.chene_loin
+	mm.instance_count = trunks.size()
+	mm.buffer = DonjonBuilder._pack(trunks)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.position = _origin
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_outside.add_child(mmi)
 
 
 # =====================================================================
@@ -1091,8 +1085,7 @@ func _build_nature(zi: int, serial: int, data: Dictionary) -> void:
 	var root := _root_for(zi, serial)
 	if root == null:
 		return
-	_multimesh(root, Nature.mesh_trunk, data["trunks"], data["trunks_count"], 70.0, null)
-	_multimesh(root, Nature.mesh_crown, data["crowns"], data["crowns_count"], 70.0, null)
+	_multimesh(root, Nature.chenes[data["chene"]], data["trunks"], data["trunks_count"], 70.0, null)
 	_build_scatter(zi, serial, Nature.mesh_bush, data["bushes"], data["bushes_count"], 40.0)
 	_build_scatter(zi, serial, Nature.mesh_grass, data["grass"], data["grass_count"], 18.0)
 	_build_scatter(zi, serial, Nature.mesh_ivy, data["ivy"], data["ivy_count"], 30.0)
@@ -1441,6 +1434,7 @@ func _preparer_rail() -> void:
 		if kind != &"zombie" and Pool.exemple(kind):
 			v.copier(Pool.exemple(kind))
 	v.copier(player)
+	player.vitrine_lettres(v)
 	Zombie.vitrine(v)
 	for i in Vitrine.IMAGES:
 		await get_tree().process_frame
@@ -1469,7 +1463,7 @@ func _remplir_vitrine(v: Vitrine) -> void:
 		if zn["style"] == "ruines":
 			dehors = true
 	if dehors:
-		for m: Mesh in [Nature.mesh_column, Nature.mesh_trunk, Nature.mesh_crown, Nature.mesh_bush,
+		for m: Mesh in [Nature.mesh_column, Nature.chenes[0], Nature.chenes[1], Nature.chene_loin, Nature.mesh_bush,
 				Nature.mesh_grass, Nature.mesh_ivy, Nature.mesh_dirt]:
 			v.maillage(m)
 		v.maillage(Nature.mesh_cross, _mats.get("pilier"))
@@ -1495,6 +1489,7 @@ func _remplir_vitrine(v: Vitrine) -> void:
 			v.copier(ex)
 	# Le joueur : armes, hache rangée, sang sur le visage, messages.
 	v.copier(player)
+	player.vitrine_lettres(v)
 	# Les monstres : un vrai modèle animé de chaque sorte (même shader pour
 	# toutes les couleurs), le chien, et le boss s'il y en a un.
 	Zombie.vitrine(v)

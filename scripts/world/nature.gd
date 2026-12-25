@@ -7,20 +7,23 @@ class_name Nature
 ## centaines de touffes d'herbe). Pas de transparence mélangée (chère sur
 ## Quest) : le lierre utilise "alpha scissor", l'herbe est en vrais brins.
 
+const CHENE_H := 4.5                  # hauteur du milieu de la couronne à l'échelle 1
+
 static var _inited := false
 
 static var mat_grass_floor: StandardMaterial3D
 static var mat_leaves: ShaderMaterial
+static var mat_bush: ShaderMaterial
 static var mat_bark: StandardMaterial3D
 static var mat_grass: ShaderMaterial
 static var mat_ivy: StandardMaterial3D
 static var mat_dirt: StandardMaterial3D
 static var mat_path: StandardMaterial3D
 
-static var mesh_trunk: CylinderMesh
-static var mesh_crown: ArrayMesh
 static var arbres: Array[Mesh] = []   # arbres morts (Blender, outils/blender/arbre.py)
-static var mesh_bush: ArrayMesh
+static var chenes: Array[Mesh] = []   # arbres feuillus des ruines (Blender, v36), couronne à CHENE_H
+static var chene_loin: Mesh           # version légère, pour la forêt au loin
+static var mesh_bush: Mesh
 static var mesh_grass: ArrayMesh
 static var mesh_ivy: QuadMesh
 static var mesh_column: CylinderMesh
@@ -49,20 +52,41 @@ void fragment() {
 }
 """
 
+# Feuillage (v36) : des cartes avec un rameau dessiné dessus, découpé net (pas
+# de transparence mélangée). Les normales partent du centre de la couronne :
+# l'arbre s'éclaire comme un volume rond, et non comme des cartes plates.
 const LEAVES_SHADER := """
 shader_type spatial;
-uniform vec3 tint : source_color = vec3(0.16, 0.26, 0.08);
-uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
-uniform float strength = 0.05;
+render_mode cull_disabled, specular_disabled;
+uniform vec3 tint : source_color = vec3(0.88, 0.76, 0.74);
+uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_disable;
+uniform float centre = 4.4;
+uniform float rayon = 2.6;
+uniform float strength = 0.035;
+varying float ombre;
 void vertex() {
 	vec3 wp = MODEL_MATRIX[3].xyz;
-	float w = VERTEX.y + 1.0;
-	float s = sin(TIME * 1.1 + wp.x * 0.2 + wp.z * 0.15) + 0.5 * sin(TIME * 2.3 + VERTEX.x * 3.0 + wp.z);
+	vec3 d = VERTEX - vec3(0.0, centre, 0.0);
+	// Plus sombre au cœur et en dessous : les feuilles se font de l'ombre.
+	ombre = mix(0.5, 1.15, smoothstep(0.2, 1.0, length(d) / rayon)) * mix(0.75, 1.0, smoothstep(-1.0, 0.6, d.y / rayon));
+	NORMAL = normalize(d + vec3(0.0, 0.35 * rayon, 0.0));
+	float w = clamp(1.0 + d.y / rayon, 0.0, 2.0);
+	float s = sin(TIME * 1.1 + wp.x * 0.2 + wp.z * 0.15) + 0.5 * sin(TIME * 2.3 + VERTEX.x * 2.0 + VERTEX.z * 1.3 + wp.z);
 	VERTEX.x += s * strength * w;
 	VERTEX.z += s * strength * 0.6 * w;
 }
 void fragment() {
-	ALBEDO = tint * texture(tex, UV * 2.0).rgb;
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
+	vec4 c = texture(tex, UV);
+	// De loin, l'image réduite devient floue et les feuilles disparaîtraient :
+	// on regonfle un peu la découpe.
+	vec2 px = UV * 512.0;
+	float lod = max(0.0, log2(max(length(dFdx(px)), length(dFdy(px)))));
+	ALBEDO = tint * c.rgb * ombre;
+	ALPHA = c.a * (1.0 + 0.22 * lod);
+	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	ROUGHNESS = 1.0;
 }
 """
@@ -107,18 +131,15 @@ static func init() -> void:
 	if ph:
 		mat_grass_floor = ph
 
-	var leaf_noise := FastNoiseLite.new()
-	leaf_noise.frequency = 0.06
-	var leaf_tex := NoiseTexture2D.new()
-	leaf_tex.width = 128
-	leaf_tex.height = 128
-	leaf_tex.seamless = true
-	leaf_tex.noise = leaf_noise
 	var leaves_shader := Shader.new()
 	leaves_shader.code = LEAVES_SHADER
 	mat_leaves = ShaderMaterial.new()
 	mat_leaves.shader = leaves_shader
-	mat_leaves.set_shader_parameter("tex", leaf_tex)
+	mat_leaves.set_shader_parameter("tex", load("res://assets/modeles/arbres/feuilles.png"))
+	mat_bush = mat_leaves.duplicate() as ShaderMaterial
+	mat_bush.set_shader_parameter("centre", -0.3)
+	mat_bush.set_shader_parameter("rayon", 1.0)
+	mat_bush.set_shader_parameter("strength", 0.02)
 
 	mat_bark = StandardMaterial3D.new()
 	mat_bark.albedo_color = Color(0.17, 0.13, 0.1)
@@ -154,20 +175,18 @@ static func init() -> void:
 	mat_ivy.alpha_scissor_threshold = 0.5
 	mat_ivy.roughness = 0.9
 
-	mesh_trunk = CylinderMesh.new()
-	mesh_trunk.top_radius = 0.1
-	mesh_trunk.bottom_radius = 0.2
-	mesh_trunk.height = 1.0
-	mesh_trunk.radial_segments = 6
-	mesh_trunk.rings = 1
-	mesh_trunk.material = mat_bark
-
-	mesh_crown = _blob(1.0, 10, 6, 11, 0.32, mat_leaves)
 	var am := Kit.maillages("res://assets/modeles/arbres/arbres.glb")
 	for n: String in ["Arbre1", "Arbre2"]:
 		(am[n] as Mesh).surface_set_material(0, mat_bark)
 		arbres.append(am[n])
-	mesh_bush = _blob(1.0, 8, 4, 23, 0.25, mat_leaves)
+	# Arbres feuillus et buisson (outils/blender/arbre_vert.py).
+	var av := Kit.maillages("res://assets/modeles/arbres/verts.glb")
+	for n: String in av:
+		(av[n] as Mesh).surface_set_material(0, mat_bark)
+		(av[n] as Mesh).surface_set_material(1, mat_bush if n == "Buisson" else mat_leaves)
+	chenes = [av["Chene1"], av["Chene2"]]
+	chene_loin = av["CheneLoin"]
+	mesh_bush = av["Buisson"]
 	mesh_grass = _grass_clump(7)
 
 	mesh_ivy = QuadMesh.new()
@@ -204,7 +223,7 @@ static func init() -> void:
 	mesh_dirt.material = mat_path
 
 
-## Une boule bosselée (feuillage, buisson) : une sphère dont on pousse les
+## Une boule bosselée (tertre) : une sphère dont on pousse les
 ## sommets avec du bruit. Les sommets doublés à la couture ont la même
 ## position, donc le même bruit : pas de fente.
 static func _blob(radius: float, seg: int, rings: int, seed_value: int, amount: float, mat: Material) -> ArrayMesh:

@@ -1,11 +1,9 @@
 class_name Asile
 ## L'asile (niveau 5) : carrelage sale, néons froids et meubles d'hôpital.
 ##
-## Tout est fabriqué en code une seule fois, au lancement du jeu (comme
-## Nature) : deux textures dessinées pixel par pixel (faïence des murs, damier
-## du sol) et des meubles faits de boîtes et de cylindres. Chaque meuble est un
-## seul ArrayMesh avec une surface par matière : il se dessine en MultiMesh
-## (une seule instruction de dessin par matière pour toute la salle).
+## Les murs et les sols sont fabriqués en code une seule fois, au lancement du
+## jeu (comme Nature). Les meubles viennent de Blender (v36) et partagent les
+## mêmes images : chaque sorte se dessine en un seul MultiMesh par salle.
 
 static var _inited := false
 
@@ -14,14 +12,6 @@ static var mat_floor: StandardMaterial3D     # damier noir et blanc
 static var mat_ceiling: StandardMaterial3D   # plâtre taché
 static var mat_pillar: StandardMaterial3D
 static var mat_neon: StandardMaterial3D      # tube de néon (lumière froide)
-
-static var _m_metal: StandardMaterial3D      # métal peint écaillé
-static var _m_chrome: StandardMaterial3D
-static var _m_cloth: StandardMaterial3D      # matelas, draps jaunis
-static var _m_wood: StandardMaterial3D
-static var _m_enamel: StandardMaterial3D     # émail des baignoires
-static var _m_bloodwater: StandardMaterial3D
-static var _m_rubber: StandardMaterial3D
 
 static var meshes := {}                      # "lits", "fauteuils", ... -> ArrayMesh
 
@@ -90,27 +80,15 @@ static func init() -> void:
 	mat_neon.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat_neon.albedo_color = Color(0.8, 0.95, 1.0)
 
-	_m_metal = _mat(Color(0.7, 0.78, 0.72), 0.6, 0.4)
-	_m_metal.albedo_texture = Kit._noise_tex(0.2)
-	_m_chrome = _mat(Color(0.55, 0.55, 0.55), 0.3, 0.9)
-	_m_cloth = _mat(Color(1.0, 0.94, 0.75), 0.95, 0.0)
-	_m_cloth.albedo_texture = Kit._noise_tex(0.15)       # tissu jauni, taché
-	_m_wood = _mat(Color(0.3, 0.2, 0.13), 0.8, 0.0)
-	var wood_ph := Kit.photo("bois", 1.0, Color(0.7, 0.62, 0.55))
-	if wood_ph:
-		wood_ph.uv1_triplanar = true
-		wood_ph.uv1_scale = Vector3(1.2, 1.2, 1.2)
-		_m_wood = wood_ph
-	_m_enamel = _mat(Color(1.0, 0.98, 0.9), 0.2, 0.1)
-	_m_enamel.albedo_texture = Kit._noise_tex(0.08)
-	_m_bloodwater = _mat(Color(0.16, 0.01, 0.0), 0.05, 0.3)
-	_m_rubber = _mat(Color(0.05, 0.05, 0.05), 0.9, 0.0)
-
-	meshes["lits"] = _bed()
-	meshes["fauteuils"] = _wheelchair()
-	meshes["tables"] = _table()
-	meshes["baignoires"] = _bathtub()
-	meshes["brancards"] = _gurney()
+	# Meubles : un seul maillage et une seule matière pour les cinq
+	# (outils/blender/meubles.py), donc un appel de dessin par sorte et par salle.
+	var mat := Kit.cuit("meubles")
+	mat.albedo_color = Color(0.86, 0.81, 0.71)       # linge jauni, jamais blanc sous la torche
+	var mm := Kit.maillages("res://assets/modeles/meubles/meubles.glb")
+	for k: String in KINDS:
+		var mesh: Mesh = mm[k.capitalize()]
+		mesh.surface_set_material(0, mat)
+		meshes[k] = mesh
 
 
 static func _mat(c: Color, rough: float, metal: float) -> StandardMaterial3D:
@@ -204,7 +182,7 @@ static func _checker_tex(size: int, count: int, grime: FastNoiseLite) -> Array:
 
 
 # =====================================================================
-#  Meubles (origine = au sol, au centre ; long côté le long de z)
+#  Outils pour les meubles faits de boîtes (encore utilisés par Labo)
 # =====================================================================
 
 ## Construit un ArrayMesh : parts = {matière: [[maillage simple, transform], ...]}.
@@ -239,107 +217,3 @@ static func _cyl(r: float, h: float, seg := 12) -> CylinderMesh:
 
 static func _at(p: Vector3, b := Basis()) -> Transform3D:
 	return Transform3D(b, p)
-
-
-## Lit d'hôpital en fer : quatre pieds, cadre, tête de lit à barreaux, matelas
-## taché, oreiller, et une sangle de contention qui pend.
-static func _bed() -> ArrayMesh:
-	var metal := []
-	for sx: float in [-0.42, 0.42]:
-		for sz: float in [-0.95, 0.95]:
-			metal.append([_box(Vector3(0.04, 0.5, 0.04)), _at(Vector3(sx, 0.25, sz))])
-		metal.append([_box(Vector3(0.04, 0.05, 1.94)), _at(Vector3(sx, 0.45, 0))])
-	for sz: float in [-0.95, 0.95]:
-		metal.append([_box(Vector3(0.88, 0.04, 0.04)), _at(Vector3(0, 0.45, sz))])
-	# Tête de lit (vers -z) : montants et barreaux.
-	for sx: float in [-0.42, 0.42]:
-		metal.append([_box(Vector3(0.04, 0.6, 0.04)), _at(Vector3(sx, 0.8, -0.95))])
-	metal.append([_box(Vector3(0.88, 0.04, 0.04)), _at(Vector3(0, 1.08, -0.95))])
-	for i in 6:
-		metal.append([_box(Vector3(0.02, 0.6, 0.02)), _at(Vector3(-0.3 + i * 0.12, 0.8, -0.95))])
-	var cloth := [
-		[_box(Vector3(0.84, 0.16, 1.86)), _at(Vector3(0, 0.55, 0.0))],
-		[_box(Vector3(0.55, 0.1, 0.32)), _at(Vector3(0, 0.68, -0.72), Basis(Vector3.RIGHT, 0.15))],
-	]
-	var rubber := [
-		[_box(Vector3(0.9, 0.012, 0.08)), _at(Vector3(0, 0.635, 0.25))],
-		[_box(Vector3(0.012, 0.45, 0.08)), _at(Vector3(0.455, 0.42, 0.25))],
-	]
-	return _build({_m_metal: metal, _m_cloth: cloth, _m_rubber: rubber})
-
-
-## Fauteuil roulant : siège, dossier, deux grandes roues, deux petites.
-static func _wheelchair() -> ArrayMesh:
-	var side := Basis(Vector3.FORWARD, PI * 0.5)
-	var chrome := []
-	for sx: float in [-0.25, 0.25]:
-		chrome.append([_box(Vector3(0.025, 0.025, 0.5)), _at(Vector3(sx, 0.5, 0.0))])
-		chrome.append([_box(Vector3(0.025, 0.55, 0.025)), _at(Vector3(sx, 0.75, -0.24))])
-		chrome.append([_box(Vector3(0.025, 0.45, 0.025)), _at(Vector3(sx, 0.27, 0.22))])
-		chrome.append([_box(Vector3(0.025, 0.025, 0.28)), _at(Vector3(sx, 0.72, 0.0))])
-	var rubber := []
-	for sx: float in [-0.31, 0.31]:
-		rubber.append([_cyl(0.3, 0.035, 16), _at(Vector3(sx, 0.3, -0.08), side)])
-		rubber.append([_cyl(0.07, 0.03, 8), _at(Vector3(sx * 0.8, 0.07, 0.3), side)])
-	var cloth := [
-		[_box(Vector3(0.46, 0.05, 0.44)), _at(Vector3(0, 0.52, 0.0))],
-		[_box(Vector3(0.46, 0.42, 0.03)), _at(Vector3(0, 0.78, -0.23), Basis(Vector3.RIGHT, -0.12))],
-	]
-	return _build({_m_chrome: chrome, _m_rubber: rubber, _m_cloth: cloth})
-
-
-## Table de réfectoire avec ses deux bancs (le long de z).
-static func _table() -> ArrayMesh:
-	var wood := [[_box(Vector3(0.85, 0.06, 2.2)), _at(Vector3(0, 0.76, 0))]]
-	var metal := []
-	for sx: float in [-0.35, 0.35]:
-		for sz: float in [-0.95, 0.95]:
-			metal.append([_box(Vector3(0.05, 0.73, 0.05)), _at(Vector3(sx, 0.365, sz))])
-	for sx: float in [-0.75, 0.75]:
-		wood.append([_box(Vector3(0.28, 0.05, 2.1)), _at(Vector3(sx, 0.45, 0))])
-		for sz: float in [-0.85, 0.85]:
-			metal.append([_box(Vector3(0.04, 0.43, 0.04)), _at(Vector3(sx, 0.215, sz))])
-	# Une assiette en fer renversée et un gobelet.
-	metal.append([_cyl(0.11, 0.015, 12), _at(Vector3(0.15, 0.8, 0.4))])
-	metal.append([_cyl(0.035, 0.1, 8), _at(Vector3(-0.2, 0.84, -0.5))])
-	return _build({_m_wood: wood, _m_metal: metal})
-
-
-## Baignoire en fonte à pieds, pleine d'une eau rouge sombre.
-static func _bathtub() -> ArrayMesh:
-	var enamel := [
-		[_box(Vector3(0.76, 0.06, 1.7)), _at(Vector3(0, 0.2, 0))],
-		[_box(Vector3(0.06, 0.5, 1.7)), _at(Vector3(-0.35, 0.42, 0))],
-		[_box(Vector3(0.06, 0.5, 1.7)), _at(Vector3(0.35, 0.42, 0))],
-		[_box(Vector3(0.64, 0.5, 0.06)), _at(Vector3(0, 0.42, -0.82))],
-		[_box(Vector3(0.64, 0.5, 0.06)), _at(Vector3(0, 0.42, 0.82))],
-	]
-	var metal := []
-	for sx: float in [-0.3, 0.3]:
-		for sz: float in [-0.7, 0.7]:
-			metal.append([_box(Vector3(0.07, 0.2, 0.07)), _at(Vector3(sx, 0.1, sz))])
-	# Sangles de cuir pour attacher le "patient".
-	var rubber := []
-	for sz: float in [-0.3, 0.35]:
-		rubber.append([_box(Vector3(0.8, 0.02, 0.07)), _at(Vector3(0, 0.68, sz))])
-	var water := [[_box(Vector3(0.64, 0.02, 1.58)), _at(Vector3(0, 0.55, 0))]]
-	return _build({_m_enamel: enamel, _m_chrome: metal, _m_rubber: rubber, _m_bloodwater: water})
-
-
-## Brancard à roulettes avec un drap jeté dessus.
-static func _gurney() -> ArrayMesh:
-	var chrome := []
-	for sx: float in [-0.28, 0.28]:
-		for sz: float in [-0.85, 0.85]:
-			chrome.append([_box(Vector3(0.035, 0.78, 0.035)), _at(Vector3(sx, 0.47, sz))])
-		chrome.append([_box(Vector3(0.035, 0.035, 1.8)), _at(Vector3(sx, 0.84, 0))])
-		chrome.append([_box(Vector3(0.035, 0.035, 1.8)), _at(Vector3(sx, 0.2, 0))])
-	var rubber := []
-	for sx: float in [-0.28, 0.28]:
-		for sz: float in [-0.85, 0.85]:
-			rubber.append([_cyl(0.05, 0.03, 8), _at(Vector3(sx, 0.05, sz), Basis(Vector3.FORWARD, PI * 0.5))])
-	var cloth := [
-		[_box(Vector3(0.62, 0.05, 1.86)), _at(Vector3(0, 0.88, 0))],
-		[_box(Vector3(0.02, 0.35, 1.5)), _at(Vector3(0.32, 0.72, 0.1))],
-	]
-	return _build({_m_chrome: chrome, _m_rubber: rubber, _m_cloth: cloth})

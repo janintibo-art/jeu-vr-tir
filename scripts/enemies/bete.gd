@@ -163,6 +163,22 @@ func setup(rail: Grand8) -> void:
 	cacher()
 
 
+## Vitrine (v36) : la vraie Bête, entière, avec ses yeux, sa barre de vie et sa
+## lampe, se tient devant la vue pendant l'écran noir. Sa première apparition
+## ne prépare donc plus rien en plein trajet.
+func vitrine(v: Vitrine) -> void:
+	if state != "cachee":
+		return
+	var cam := v.get_parent() as Node3D
+	global_transform = Transform3D(Basis(Vector3.UP, cam.global_rotation.y + PI), cam.global_position + Vector3(0, -2.5, 0) - cam.global_basis.z * 12.0)
+	visible = true
+	_heart.visible = true
+	v.tree_exiting.connect(func() -> void:
+		_heart.visible = phase == 2
+		if state == "cachee":
+			visible = false)
+
+
 func cacher() -> void:
 	state = "cachee"
 	visible = false

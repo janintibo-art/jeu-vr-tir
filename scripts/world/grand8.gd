@@ -1329,6 +1329,7 @@ func vitrine(v: Vitrine) -> void:
 		v.maillage(a)
 	v.maillage(_pendu)
 	v.modele(Bete.corps(), 9.0)
+	bete.vitrine(v)
 	# Les mots au sang de l'asile : leur matière et leurs lettres (v35).
 	for txt: String in MOTS:
 		v.texte(_mot(txt))

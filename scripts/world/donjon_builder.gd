@@ -295,13 +295,12 @@ static func plan(inp: Dictionary, data: Dictionary) -> void:
 
 # ---------- Dehors : verdure et murs en ruine ----------
 
-## Arbres (tronc + 3 boules de feuillage), buissons, touffes d'herbe et
+## Arbres feuillus, buissons, touffes d'herbe et
 ## lierre sur les murs. Tout part en MultiMesh ; seuls les troncs bloquent.
 static func _nature(data: Dictionary, rng: RandomNumberGenerator, x0: float, z0: float, x1: float, z1: float,
 		keep: Array, obstacles: Array[Vector3], boxes: Array, sides: Array, all_gaps: Array) -> void:
 	var area := (x1 - x0) * (z1 - z0)
 	var trunks: Array[Transform3D] = []
-	var crowns: Array[Transform3D] = []
 	var want := clampi(int(area / 70.0), 1, 6)
 	var tries := 0
 	while trunks.size() < want and tries < 60:
@@ -312,17 +311,15 @@ static func _nature(data: Dictionary, rng: RandomNumberGenerator, x0: float, z0:
 		var ht := rng.randf_range(3.5, 6.0)
 		var k := rng.randf_range(0.9, 1.4)
 		var tilt := Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), rng.randf() * TAU, rng.randf_range(-0.08, 0.08)))
-		trunks.append(Transform3D(tilt.scaled(Vector3(k, ht, k)), p + Vector3(0, ht * 0.5, 0)))
+		# ht = hauteur du milieu de la couronne ; k = largeur du tronc.
+		var e := (ht + 0.7) / Nature.CHENE_H
+		var l := lerpf(e, k, 0.35)
+		trunks.append(Transform3D(tilt.scaled(Vector3(l, e, l)), p))
 		boxes.append([p + Vector3(0, ht * 0.5, 0), Vector3(0.4 * k, ht, 0.4 * k)])
 		obstacles.append(p)
-		for c in 3:
-			var r := rng.randf_range(1.1, 1.9)
-			var cp := p + Vector3(rng.randf_range(-0.9, 0.9), ht + rng.randf_range(-0.4, 0.5), rng.randf_range(-0.9, 0.9))
-			crowns.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(r, r * 0.75, r)), cp))
 	data["trunks"] = _pack(trunks)
 	data["trunks_count"] = trunks.size()
-	data["crowns"] = _pack(crowns)
-	data["crowns_count"] = crowns.size()
+	data["chene"] = rng.randi_range(0, 1)       # une seule sorte par salle : 2 appels de dessin
 
 	# Buissons : surtout au pied des murs et autour des arbres.
 	var bushes: Array[Transform3D] = []

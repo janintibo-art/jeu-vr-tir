@@ -258,6 +258,18 @@ func hide_hud() -> void:
 
 
 ## Affiche un message quelques secondes.
+## Pour la vitrine (v36) : toutes les lettres que les messages peuvent utiliser.
+## Sinon chaque lettre nouvelle est dessinée au moment où le message s'affiche,
+## justement quand un monstre surgit : petit à-coup.
+func vitrine_lettres(v: Vitrine) -> void:
+	var l := _msg.duplicate(0) as Label3D
+	l.text = "ABCDEFGHIJKLMNOPQRSTUVWXYZÀÉÈÊÇ\nabcdefghijklmnopqrstuvwxyz\nàâçéèêëîïôùûœ 0123456789\n.,:;!?'’\"()-+/%«»…"
+	l.modulate.a = 1.0
+	l.outline_modulate.a = 1.0
+	l.visible = true
+	v.texte(l)
+
+
 func message(text: String, seconds: float) -> void:
 	Rapport.evenement(text)
 	_msg.text = text
