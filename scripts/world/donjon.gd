@@ -1251,9 +1251,7 @@ func _spawn_enemies(zi: int, serial: int, data: Dictionary) -> void:
 	var bp: Array = _zones[zi]["boss"]
 	if not bp.is_empty() and _boss == null and not _boss_state.get("mort", false):
 		Boss.titre = _lv.get("boss_nom", "Le Gardien")
-		Boss.peau = _lv.get("boss_peau", Color(0.55, 0.42, 0.45))
-		Boss.lueur = _lv.get("boss_lueur", Color(0.06, 0.0, 0.0))
-		Boss.rage = _lv.get("boss_rage", Color(0.25, 0.0, 0.0))
+		Boss.modele = _lv.get("boss_modele", "gardien")
 		_boss = Boss.spawn(self, zi, _origin + Vector3(float(bp[0]), 0.05, float(bp[1])), _boss_state)
 	var spots: Array[Vector3] = data["spawns"]
 	for i in mini(want, spots.size()):
@@ -1498,6 +1496,7 @@ func _remplir_vitrine(v: Vitrine) -> void:
 		if not (zn["boss"] as Array).is_empty():
 			boss = true
 	if boss:
+		Boss.modele = _lv.get("boss_modele", "gardien")
 		Boss.vitrine(v)
 
 

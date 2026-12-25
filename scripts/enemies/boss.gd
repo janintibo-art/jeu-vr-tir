@@ -1,21 +1,23 @@
 class_name Boss
 extends CharacterBody3D
-## Le boss final : le Gardien, un géant de plus de 5 m tiré du zombie de Tibo.
+## Les deux boss des salles : le Gardien (niveau 3), geôlier à la tête en cage
+## et à la masse de fer, et le Patient zéro (niveau 6), le premier cobaye.
 ##
-## Phase 1 : son corps est trop dur, les balles ricochent. Trois pustules
-##           lumineuses (poitrine, avant-bras) sont ses points faibles :
+## Phase 1 : le corps est trop dur, les balles ricochent. Trois pustules
+##           lumineuses (poitrine, avant-bras) sont les points faibles :
 ##           il faut les crever toutes.
 ## Phase 2 : il entre en rage. Il court, crache de l'acide en éventail et
-##           appelle des zombies. Sa tête s'illumine : c'est là qu'il faut tirer.
+##           appelle des zombies. Sa tête s'illumine : c'est là qu'il faut tirer
+##           (l'oeil dans la cage, ou le cerveau à nu).
 ## Attaque : il frappe le sol ; près de lui, l'onde de choc blesse.
 ##
-## Pour rester fluide : même modèle et mêmes animations que les zombies
-## (rien de nouveau à charger), points faibles = 4 petites sphères de
-## collision qui suivent les os, une barre de vie faite de 2 boîtes.
+## Modèles faits dans Blender (outils/blender/gardien.py et patient.py, v37) :
+## un seul maillage et une seule matière chacun, os animés ici en code.
+## Points faibles = 4 petites sphères de collision qui suivent les os.
 ## Son état (phase, points de vie) est gardé par le donjon : si on quitte
 ## l'arène, il revient comme on l'a laissé.
 
-const SIZE := 3.1
+const TAILLE := 5.2             # hauteur (m)
 const SPEED_1 := 1.1
 const SPEED_2 := 2.5
 const SLAM_RANGE := 3.2        # il frappe quand on est à moins de 3,2 m
@@ -26,14 +28,31 @@ const HEAD_HP := 20
 const GRAVITY := 9.8
 
 static var current: Boss
-# Le boss change selon le niveau (champ "boss_nom", "boss_peau", "boss_lueur").
+# Le boss change selon le niveau (champs "boss_nom" et "boss_modele").
 static var titre := "Le Gardien"
-static var peau := Color(0.55, 0.42, 0.45)
-static var lueur := Color(0.06, 0.0, 0.0)
-static var rage := Color(0.25, 0.0, 0.0)
-static var _mat_skin: StandardMaterial3D
-static var _mat_weak: StandardMaterial3D
-static var _mesh_weak: SphereMesh
+static var modele := "gardien"
+# Durée de chaque geste à vitesse 1 (s).
+const GESTES := {"Attack": 3.17, "Spit": 3.17, "HitRecieve": 2.83, "Death": 2.2}
+# Pour chaque modèle, places lues dans le repère Blender (x droite, y avant,
+# z haut) : [os, place] des trois pustules, puis de la tête ; "tronc" = là où
+# les balles ricochent ; "jambe" = longueur ; "marche" = ampleur du pas.
+const MODELES := {
+	"gardien": {
+		"pustules": [["torse", Vector3(0.36, 0.90, 3.42)], ["bras_d2", Vector3(1.86, 0.36, 2.18)], ["bras_g2", Vector3(-1.86, 0.36, 2.25)]],
+		"tete": Vector3(0.0, 1.42, 4.48), "tete_r": 0.40,
+		"tronc": [Vector3(0, 0.05, 3.3), 1.02, Vector3(0, 0.1, 2.45), 0.92],
+		"jambe": 2.0, "pas": 0.36, "penche": 0.0, "lampe": Color(1.0, 0.35, 0.08),
+	},
+	"patient": {
+		"pustules": [["torse", Vector3(0.0, 0.55, 3.80)], ["bras_d2", Vector3(1.36, 0.16, 2.48)], ["bras_g2", Vector3(-1.36, 0.16, 2.48)]],
+		"tete": Vector3(0.0, 0.98, 5.34), "tete_r": 0.40,
+		"tronc": [Vector3(0, 0.05, 3.85), 0.56, Vector3(0, 0.0, 2.9), 0.42],
+		"jambe": 2.6, "pas": 0.42, "penche": -0.10, "lampe": Color(0.4, 1.0, 0.25),
+	},
+}
+static var _corps := {}        # modèle -> scène
+static var _peau := {}         # modèle -> matière du corps
+static var _abces := {}        # modèle -> [maillage de la pustule, matière]
 
 var donjon: Donjon
 var zone := -1
@@ -41,8 +60,18 @@ var phase := 1
 var dead := false
 var state := {}                # gardé par le donjon entre deux chargements
 var _model: Node3D
-var _anim: AnimationPlayer
-var _names := {}
+var _os: Squelette
+var _def := {}
+var _mat: StandardMaterial3D
+var _mat_weak: StandardMaterial3D
+var _lampe: OmniLight3D
+var _geste := ""               # geste en cours (GESTES), "" = marche ou attente
+var _geste_t := 0.0            # avancement, de 0 à 1
+var _geste_v := 1.0
+var _pas := 0.0                # où en est le pas
+var _allure := 0.0             # 0 = immobile, 1 = marche, 2 = court
+var _cote := 1.0               # bras qui frappe (le Patient alterne)
+var _tronc: Tronc
 var _weak: Array = []          # [WeakPoint] pustules
 var _head: WeakPoint
 var _busy_t := 0.0
@@ -54,6 +83,7 @@ var _roared := false
 var _bar_fill: MeshInstance3D
 var _bar_root: Node3D
 var _time := 0.0
+var _vitesse := 0.0
 
 
 ## Point faible : une petite sphère de collision qui suit un os.
@@ -61,7 +91,6 @@ var _time := 0.0
 class WeakPoint extends StaticBody3D:
 	var boss: Boss
 	var follow: Node3D
-	var offset := Vector3.ZERO
 	var hp := 0
 	var mesh: MeshInstance3D
 
@@ -69,25 +98,47 @@ class WeakPoint extends StaticBody3D:
 		boss._hit_weak(self, pos, dir, power)
 
 
-static func _init_shared() -> void:
-	if _mat_weak:
+## Le tronc : les balles y ricochent (il est bien plus large que la capsule
+## qui sert à marcher).
+class Tronc extends StaticBody3D:
+	var boss: Boss
+
+	func hit(pos: Vector3, dir: Vector3, power: int = 1) -> void:
+		boss.hit(pos, dir, power)
+
+
+## Charge un modèle (une seule fois) : pendant l'écran noir du niveau.
+static func charger(nom: String) -> void:
+	if _corps.has(nom):
 		return
-	_mat_weak = StandardMaterial3D.new()
-	_mat_weak.albedo_color = Color(0.85, 0.75, 0.2)
-	_mat_weak.emission_enabled = true
-	_mat_weak.emission = Color(0.9, 0.55, 0.05)
-	_mat_weak.roughness = 0.2
-	_mesh_weak = SphereMesh.new()
-	_mesh_weak.radius = 0.28
-	_mesh_weak.height = 0.5
-	_mesh_weak.radial_segments = 12
-	_mesh_weak.rings = 6
-	_mesh_weak.material = _mat_weak
+	var base := "res://assets/modeles/%s/" % nom
+	_corps[nom] = load(base + nom + ".glb")
+	var peau := Kit.cuit(nom, 0.6)
+	peau.albedo_color = Color(1.4, 1.4, 1.4)      # les arènes sont très sombres
+	_peau[nom] = peau
+	var abces: StandardMaterial3D = peau.duplicate()
+	abces.albedo_color = Color.WHITE
+	abces.emission_energy_multiplier = 1.5
+	var root := (_corps[nom] as PackedScene).instantiate()
+	var mi := root.find_child("Pustule", true, false) as MeshInstance3D
+	_abces[nom] = [mi.mesh, abces]
+	root.free()
 
 
-## Crée le Gardien. st : son état sauvegardé (vide la première fois).
+## Le corps seul (sans la pustule, qui est un objet à part dans le fichier).
+static func corps(nom: String) -> Node3D:
+	charger(nom)
+	var m := (_corps[nom] as PackedScene).instantiate() as Node3D
+	var p := m.find_child("Pustule", true, false)
+	p.get_parent().remove_child(p)
+	p.free()
+	for mi: MeshInstance3D in m.find_children("*", "MeshInstance3D", true, false):
+		mi.material_override = _peau[nom]
+	return m
+
+
+## Crée le boss. st : son état sauvegardé (vide la première fois).
 static func spawn(d: Donjon, zi: int, pos: Vector3, st: Dictionary) -> Boss:
-	_init_shared()
 	var b := Boss.new()
 	b.donjon = d
 	b.zone = zi
@@ -96,10 +147,10 @@ static func spawn(d: Donjon, zi: int, pos: Vector3, st: Dictionary) -> Boss:
 	b.collision_mask = 1
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.6
-	cap.height = 1.7 * SIZE
+	cap.height = TAILLE
 	var cs := CollisionShape3D.new()
 	cs.shape = cap
-	cs.position.y = 0.85 * SIZE
+	cs.position.y = TAILLE * 0.5
 	b.add_child(cs)
 	d.add_child(b)
 	b.global_position = pos
@@ -115,7 +166,7 @@ static func spawn(d: Donjon, zi: int, pos: Vector3, st: Dictionary) -> Boss:
 	b._head.hp = int(st.get("tete", HEAD_HP))
 	if b.phase >= 2:
 		b._enter_phase_2(false)
-	b._play("Idle", 0.7)
+	b._pose(0.0)
 	current = b
 	return b
 
@@ -135,82 +186,87 @@ func save_state() -> void:
 	state["mort"] = dead
 
 
-## Le modèle du zombie, en géant et plus sombre (on emprunte celui d'un zombie neuf).
+## Du repère Blender (x droite, y avant, z haut) à celui du corps dans le jeu.
+static func _bl(p: Vector3) -> Vector3:
+	return Vector3(p.x, p.z, -p.y)
+
+
 func _build_model() -> void:
-	var z := Zombie.create()
-	_model = z._model
-	_anim = z._anim
-	_names = z._names
-	z.remove_child(_model)
-	z.free()
+	_def = MODELES[modele]
+	_model = corps(modele)
 	add_child(_model)
-	_model.scale = Vector3.ONE * Zombie._scale * SIZE
-	_model.rotation.y = PI
+	_mat = _peau[modele]
+	_mat_weak = _abces[modele][1]
 	for mi: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
-		mi.visibility_range_end = 0.0
-		if _mat_skin == null and mi.material_override is StandardMaterial3D:
-			_mat_skin = (mi.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
-			_mat_skin.emission_enabled = true
-		if _mat_skin:
-			_mat_skin.albedo_color = peau
-			_mat_skin.emission = lueur
-			mi.material_override = _mat_skin
-	# Points faibles accrochés aux os (poitrine, avant-bras, tête).
-	var skel: Skeleton3D = null
-	var sk := _model.find_children("*", "Skeleton3D", true, false)
-	if not sk.is_empty():
-		skel = sk[0]
-	var spots := [["Spine2", Vector3(0, 0.1, -0.55), Vector3(0, 3.2, -0.6)],
-		["LeftForeArm", Vector3.ZERO, Vector3(-1.2, 2.6, 0.3)],
-		["RightForeArm", Vector3.ZERO, Vector3(1.2, 2.6, 0.3)]]
-	for s: Array in spots:
-		_weak.append(_make_weak(skel, s[0], s[1], s[2], true))
-	_head = _make_weak(skel, "Head", Vector3(0, 0.25, -0.1), Vector3(0, 4.3, -0.2), false)
+		mi.extra_cull_margin = 3.0          # bras levés : hors de la boîte au repos
+	var skel: Skeleton3D = _model.find_children("*", "Skeleton3D", true, false)[0]
+	_os = Squelette.new(skel)
+	for s: Array in _def["pustules"]:
+		_weak.append(_make_weak(skel, s[0], _bl(s[1]), 0.36, true))
+	_head = _make_weak(skel, "tete", _bl(_def["tete"]), _def["tete_r"], false)
 	_head.collision_layer = 0
-	_head.mesh.visible = false
+	# Le tronc, qui se penche avec lui.
+	var tr := Tronc.new()
+	tr.boss = self
+	tr.collision_layer = 4
+	tr.collision_mask = 0
+	var d: Array = _def["tronc"]
+	for k in 2:
+		var sh := SphereShape3D.new()
+		sh.radius = d[k * 2 + 1]
+		var cs := CollisionShape3D.new()
+		cs.shape = sh
+		cs.position = _bl(d[k * 2])
+		tr.add_child(cs)
+	_accroche(skel, "torse", Vector3.ZERO).add_child(tr)
+	_tronc = tr
+	_lampe = OmniLight3D.new()
+	_lampe.light_color = _def["lampe"]
+	_lampe.light_energy = 0.6          # sa lueur éclaire son visage et sa poitrine
+	_lampe.omni_range = 3.5
+	_lampe.shadow_enabled = false
+	_accroche(skel, "tete", _bl(_def["tete"]) + Vector3(0, 0, -0.7)).add_child(_lampe)
 
 
-func _make_weak(skel: Skeleton3D, bone: String, off: Vector3, fallback: Vector3, visible_now: bool) -> WeakPoint:
+## Un noeud qui suit un os. p : sa place au repos, dans le repère du corps ;
+## ses axes sont alors ceux du corps.
+func _accroche(skel: Skeleton3D, bone: String, p: Vector3) -> Node3D:
+	var att := BoneAttachment3D.new()
+	skel.add_child(att)
+	att.bone_idx = _os.index(bone)
+	var n := Node3D.new()
+	n.transform = skel.get_bone_global_rest(att.bone_idx).affine_inverse() * Transform3D(Basis(), p)
+	att.add_child(n)
+	return n
+
+
+func _make_weak(skel: Skeleton3D, bone: String, place: Vector3, r: float, pustule: bool) -> WeakPoint:
 	var w := WeakPoint.new()
 	w.boss = self
 	w.top_level = true
 	w.collision_layer = 4
 	w.collision_mask = 0
 	var shape := SphereShape3D.new()
-	shape.radius = 0.36
+	shape.radius = r
 	var cs := CollisionShape3D.new()
 	cs.shape = shape
 	w.add_child(cs)
-	w.mesh = MeshInstance3D.new()
-	w.mesh.mesh = _mesh_weak
-	w.mesh.visible = visible_now
-	w.add_child(w.mesh)
-	w.offset = off
-	var bi := -1
-	if skel:
-		for i in skel.get_bone_count():
-			if skel.get_bone_name(i).ends_with(bone):
-				bi = i
-				break
-	if bi >= 0:
-		var att := BoneAttachment3D.new()
-		att.bone_idx = bi
-		skel.add_child(att)
-		w.follow = att
-	else:
-		# Os introuvable : position fixe sur le corps.
-		var n := Node3D.new()
-		n.position = fallback
-		add_child(n)
-		w.follow = n
-		w.offset = Vector3.ZERO
+	w.follow = _accroche(skel, bone, place)
+	if pustule:
+		w.mesh = MeshInstance3D.new()
+		w.mesh.mesh = _abces[modele][0]
+		w.mesh.material_override = _mat_weak
+		# Elle sort de la chair vers l'extérieur du corps.
+		if absf(place.x) > 0.8:
+			w.mesh.rotation.y = -signf(place.x) * 0.9
+		w.follow.add_child(w.mesh)
 	add_child(w)
 	return w
 
 
 func _build_bar() -> void:
 	_bar_root = Node3D.new()
-	_bar_root.position.y = 2.1 * SIZE
+	_bar_root.position.y = TAILLE + 1.15
 	add_child(_bar_root)
 	var back := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -267,21 +323,18 @@ func _player() -> Player:
 
 func _physics_process(delta: float) -> void:
 	_time += delta
-	if _anim:
-		_anim.advance(delta)
+	_pose(delta)
 	for w: WeakPoint in _weak + [_head]:
-		if w.follow and is_instance_valid(w.follow):
-			var wp: Vector3 = w.follow.global_position + global_basis * w.offset
-			# Toujours un peu hors du corps : le tir doit pouvoir l'atteindre.
-			var out := wp - global_position
-			out.y = 0.0
-			var r := out.length()
-			if w != _head and r < 1.0:
-				wp += (out / r if r > 0.01 else -global_basis.z) * (1.0 - r)
-			w.global_position = wp
-	_mat_weak.emission_energy_multiplier = 1.0 + 0.6 * sin(_time * 5.0)
+		w.global_position = w.follow.global_position
+	_mat_weak.emission_energy_multiplier = 0.45 + 0.3 * sin(_time * 5.0)
+	if phase >= 2 and not dead:
+		# Le point faible bat comme un coeur : on ne voit plus que lui.
+		var k := 0.5 + 0.5 * sin(_time * 7.0)
+		_mat.emission_energy_multiplier = 1.6 + 1.6 * k
+		_lampe.light_energy = 1.0 + 0.8 * k
 	_bar_fill.scale.x = maxf(0.001, life())
 	_bar_fill.position.x = -1.15 * (1.0 - life())
+	_vitesse = 0.0
 	var p := _player()
 	if dead or p == null:
 		return
@@ -311,7 +364,7 @@ func _physics_process(delta: float) -> void:
 			get_tree().create_timer(_busy_t * 0.5, false).timeout.connect(_slam)
 		elif phase >= 2 and dist > 6.0 and _spit_cd <= 0.0:
 			_spit_cd = 5.0
-			_busy_t = _play("Attack", 1.1)
+			_busy_t = _play("Spit", 1.1)
 			get_tree().create_timer(_busy_t * 0.45, false).timeout.connect(_spit_volley)
 		elif phase >= 2 and _summon_cd <= 0.0:
 			_summon_cd = 14.0
@@ -320,11 +373,7 @@ func _physics_process(delta: float) -> void:
 			move = dir * (SPEED_2 if phase >= 2 else SPEED_1)
 			if dist < SLAM_RANGE * 0.8:
 				move = Vector3.ZERO
-			var gait := "Run" if phase >= 2 and _names.has("Run") else "Walk"
-			if move == Vector3.ZERO:
-				gait = "Idle"
-			if _current() != gait:
-				_play(gait, 0.6 if gait == "Walk" else 0.8)
+	_vitesse = move.length()
 	if dir != Vector3.ZERO:
 		rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.z), 2.5 * delta)
 	velocity.x = move.x
@@ -426,7 +475,7 @@ func _hit_weak(w: WeakPoint, pos: Vector3, dir: Vector3, power: int = 1) -> void
 func _kill_weak(w: WeakPoint, fx: bool) -> void:
 	w.hp = 0
 	w.collision_layer = 0
-	w.mesh.visible = false
+	w.mesh.visible = false          # dessous, le modèle montre une plaie
 	if fx:
 		Gore.blood(w.global_position, Vector3.UP, true)
 		Gore.blood(w.global_position, Vector3.DOWN, true)
@@ -436,8 +485,6 @@ func _kill_weak(w: WeakPoint, fx: bool) -> void:
 func _enter_phase_2(fx: bool) -> void:
 	phase = 2
 	_head.collision_layer = 4
-	_head.mesh.visible = true
-	_mat_skin.emission = rage
 	if fx:
 		_busy_t = _play("HitRecieve", 0.5)
 		_summon_cd = 5.0
@@ -449,13 +496,15 @@ func _enter_phase_2(fx: bool) -> void:
 func _die() -> void:
 	dead = true
 	_head.collision_layer = 0
-	_head.mesh.visible = false
+	_lampe.visible = false
+	_mat.emission_energy_multiplier = 0.0
+	_tronc.collision_layer = 0
 	_bar_root.visible = false
 	collision_layer = 0
 	Gore.blood(_head.global_position, Vector3.UP, true)
 	Gore.stain(global_position)
 	Sons.play(&"mort", global_position + Vector3(0, 4, 0), 10.0, 0.0)
-	_play("Death" if _names.has("Death") else "Death2", 0.6)
+	_play("Death", 0.8)
 	save_state()
 	donjon.player.message(titre + " s'effondre !", 4.0)
 	# Les morts qu'il avait appelés tombent avec lui.
@@ -464,35 +513,118 @@ func _die() -> void:
 			z.hit(z.global_position + Vector3(0, 1.7, 0), Vector3.DOWN)
 
 
-func _play(short: String, speed_scale: float) -> float:
-	if _anim == null or not _names.has(short):
-		return 0.8
-	var full: String = _names[short]
-	_anim.speed_scale = speed_scale
-	_anim.play(full, 0.25)
-	return _anim.get_animation(full).length / maxf(speed_scale, 0.01)
+# =====================================================================
+#  Animation (en code, avec squelette.gd)
+# =====================================================================
+
+## Lance un geste ; renvoie sa durée (s).
+func _play(nom: String, vitesse: float) -> float:
+	_geste = nom
+	_geste_t = 0.0
+	_geste_v = vitesse / float(GESTES[nom])
+	if nom == "Attack":
+		_cote = -_cote
+	return 1.0 / _geste_v
 
 
-func _current() -> String:
-	if _anim == null:
-		return ""
-	var c := String(_anim.current_animation)
-	c = c.get_slice("/", c.get_slice_count("/") - 1)
-	return c.get_slice("|", c.get_slice_count("|") - 1)
+## De 0 à 1 entre a et b, en douceur.
+static func _rampe(t: float, a: float, b: float) -> float:
+	return smoothstep(a, b, t)
 
 
+## Place tous les os. Angles positifs : un membre qui pend va vers l'avant, le
+## dos se cambre. Le coup tombe à la moitié du geste (voir _slam).
+func _pose(delta: float) -> void:
+	if _geste != "":
+		_geste_t = minf(1.0, _geste_t + delta * _geste_v)
+		if _geste_t >= 1.0 and _geste != "Death":
+			_geste = ""
+	var gros := modele == "gardien"
+	var vise := 0.0 if _vitesse < 0.1 else (1.0 if _vitesse < 1.8 else 2.0)
+	_allure = move_toward(_allure, vise, 2.5 * delta)
+	var amp: float = float(_def["pas"]) * (minf(_allure, 1.0) + 0.45 * maxf(0.0, _allure - 1.0))
+	# Le pied ne glisse pas : la cadence suit la vitesse et la taille du pas.
+	_pas = wrapf(_pas + delta * _vitesse * PI / maxf(0.4, 4.0 * float(_def["jambe"]) * sin(maxf(amp, 0.1)) * 0.9), 0.0, TAU)
+	var souffle := sin(_time * 1.7) if not dead else 0.0
+	var sw := sin(_pas)
+	var t := _geste_t
+	var leve := 0.0              # bras levé avant le coup
+	var frappe := 0.0            # bras abattu
+	var crache := 0.0
+	var recul := 0.0
+	var mort := 0.0
+	match _geste:
+		"Attack":
+			leve = _rampe(t, 0.0, 0.36) * (1.0 - _rampe(t, 0.42, 0.50))
+			frappe = _rampe(t, 0.42, 0.50) * (1.0 - _rampe(t, 0.66, 1.0))
+		"Spit":
+			leve = 0.0
+			crache = _rampe(t, 0.0, 0.34) * (1.0 - _rampe(t, 0.38, 0.46)) - _rampe(t, 0.38, 0.46) * (1.0 - _rampe(t, 0.6, 1.0))
+		"HitRecieve":
+			recul = _rampe(t, 0.0, 0.10) * (1.0 - _rampe(t, 0.25, 1.0))
+		"Death":
+			mort = t
+	var genou := _rampe(mort, 0.05, 0.40)              # tombe à genoux
+	var chute := pow(_rampe(mort, 0.45, 0.82), 1.6)    # puis face contre terre
+	var rage := 1.0 if phase >= 2 else 0.0
 
-## Montre à la vitrine (début de niveau) : la peau du boss (elle brille :
-## un autre shader que celle des zombies), ses points faibles, sa barre.
+	# Tronc.
+	var dos: float = float(_def["penche"]) - 0.10 * maxf(0.0, _allure - 1.0) + 0.02 * souffle
+	var bassin := 0.10 * leve - 0.22 * frappe + 0.10 * recul - 0.05 * genou
+	_os.pose(&"bassin", bassin, 0.10 * sw * amp * 2.0, 0.07 * sw * minf(_allure, 1.0))
+	_os.pose(&"torse", dos + 0.28 * leve - 0.55 * frappe + 0.30 * recul + 0.18 * crache - 0.25 * genou * (1.0 - chute),
+			-0.16 * sw * minf(_allure, 1.0) + _cote * (0.22 * leve - 0.30 * frappe), -0.05 * sw * minf(_allure, 1.0))
+	_os.pose(&"cou", 0.10 * leve + 0.18 * frappe + 0.22 * crache - 0.20 * genou + 0.40 * chute, 0.08 * sin(_time * 0.7))
+	var tremble := rage * 0.05 * sin(_time * 31.0) * (1.0 - mort)
+	_os.pose(&"tete", 0.12 * leve + 0.25 * frappe + 0.35 * maxf(crache, 0.0) + 0.45 * recul - 0.35 * genou + 0.65 * chute + 0.03 * souffle,
+			0.10 * sin(_time * 0.9) * (1.0 - mort) + tremble + 0.5 * chute, 0.10 * sin(_time * 0.6) + (0.0 if gros else 0.18 * sin(_time * 2.3)) + tremble)
+	_os.pose(&"machoire", -(0.06 + 0.05 * souffle + 0.16 * rage + 0.40 * leve + 0.55 * absf(crache) + 0.35 * recul + 0.3 * mort))
+
+	# Bras. Le Gardien frappe avec sa masse (à droite), le Patient alterne.
+	for sd: float in [1.0, -1.0]:
+		var c := "d" if sd > 0.0 else "g"
+		var fort := 1.0
+		if gros:
+			fort = 1.0 if sd > 0.0 else 0.45
+		elif sd != _cote:
+			fort = 0.55
+		var bal := -sd * sw * amp * 0.8
+		var ouvre := 0.05 * souffle + 0.25 * absf(crache) + 0.35 * recul + 0.10 * rage
+		_os.pose("bras_%s1" % c, bal + (2.55 * leve + 0.95 * frappe) * fort + 0.15 * _allure - 0.35 * crache + 0.5 * genou * (1.0 - chute) + (2.2 if gros or sd < 0.0 else 2.75) * chute,
+				0.0, sd * (ouvre + 0.18 * leve + 0.35 * chute))
+		_os.pose("bras_%s2" % c, 0.10 + 0.12 * maxf(0.0, _allure - 0.5) + (0.75 * leve - 0.10 * frappe) * fort + 0.15 * absf(bal) + 0.4 * recul)
+		_os.pose("bras_%s3" % c, -0.25 * leve * fort + 0.35 * frappe * fort + 0.06 * sin(_time * 2.1 + sd))
+		if not gros:
+			# Les deux bras du dos : ils s'agitent tout seuls.
+			var a := 0.12 * sin(_time * 1.9 + sd * 1.3) + 0.10 * rage * sin(_time * 6.0 + sd)
+			_os.pose("dos_%s1" % c, a + 0.35 * leve - 0.45 * frappe + 0.2 * recul - 0.6 * mort, sd * (0.25 * leve + 0.55 * frappe), sd * (0.12 * sin(_time * 1.3 + sd) - 0.5 * mort))
+			_os.pose("dos_%s2" % c, a * 1.5 - 0.25 * frappe, sd * (0.2 + 0.5 * frappe + 0.25 * sin(_time * 1.6 + sd * 2.0)))
+			_os.pose("dos_%s3" % c, 0.35 * sin(_time * 3.1 + sd) - 0.3 * mort)
+
+	# Jambes : la cuisse avance, le genou plie quand le pied passe devant.
+	var plie := 0.10 + 0.22 * frappe + 0.10 * leve + 0.08 * souffle * 0.3
+	for sd: float in [1.0, -1.0]:
+		var c := "d" if sd > 0.0 else "g"
+		var ph := _pas + (0.0 if sd > 0.0 else PI)
+		var leve_pied := maxf(0.0, cos(ph)) * minf(1.0, _allure)
+		var cuisse := sin(ph) * amp + 0.55 * amp * leve_pied + plie
+		var tibia := -(1.5 * amp * leve_pied + 2.0 * plie)
+		cuisse = lerpf(lerpf(cuisse, 0.15, genou), 0.15, chute)
+		tibia = lerpf(lerpf(tibia, -1.65, genou), -0.15, chute)
+		_os.pose("jambe_%s1" % c, cuisse - bassin)          # les pieds restent au sol
+		_os.pose("jambe_%s2" % c, tibia)
+		_os.pose("jambe_%s3" % c, lerpf(-(cuisse + tibia) * 0.8, -0.7, genou))
+	var l: float = _def["jambe"]
+	var bas := l * 0.5 * (1.0 - cos(plie)) * 2.0 + l * (1.0 - cos(amp)) * 0.5 * absf(sw) + l * 0.46 * genou * (1.0 - chute)
+	# Mort : à genoux, puis tout le corps bascule en avant et s'allonge.
+	var pivot := Vector3(0, 0.35, -0.1)
+	var b := Basis(Vector3.RIGHT, (-1.38 if gros else -1.5) * chute)
+	var sol := 0.02 if gros else -0.15          # la panse du Gardien le tient plus haut
+	_model.transform = Transform3D(b, pivot - b * pivot + Vector3(0, sol * chute - bas * (1.0 - chute), 0))
+
+
+## Montre à la vitrine (début de niveau) : le boss, sa pustule et sa lampe.
 static func vitrine(v: Vitrine) -> void:
-	_init_shared()
-	v.maillage(_mesh_weak)
-	if _mat_skin == null and Zombie._skin:
-		_mat_skin = Zombie._skin.duplicate() as StandardMaterial3D
-		_mat_skin.emission_enabled = true
-	if _mat_skin == null:
-		return
-	var m := Zombie._scene.instantiate() as Node3D
-	for mi: MeshInstance3D in m.find_children("*", "MeshInstance3D", true, false):
-		mi.material_override = _mat_skin
-	v.modele(m, 1.0 / maxf(Zombie._scale, 0.001) * 1.8)
+	charger(modele)
+	v.maillage(_abces[modele][0], _abces[modele][1])
+	v.modele(corps(modele), 6.0)

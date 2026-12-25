@@ -387,6 +387,7 @@ def bake_all(objs, out):
         save(out, "couleur.jpg", bake("c", "EMIT", 4, "sRGB"))
     if "lueur" in IMAGES:
         through_emission("emit")
+        scene.render.bake.margin = 1            # sinon la lueur déborde sur les petites pièces voisines
         save(out, "lueur.jpg", bake("e", "EMIT", 1, "sRGB"), SIZE // 2)
 
 

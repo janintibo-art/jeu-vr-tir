@@ -598,3 +598,14 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - Arbres feuillus et buisson (outils/blender/arbre_vert.py, assets/modeles/arbres/verts.glb et feuilles.png) à la place des boules vertes : tronc à racines, vraies branches, feuillage en cartes découpées net. Chene1, Chene2 (874 triangles) dans les salles, une seule sorte par salle ; CheneLoin (226) pour les 150 arbres autour ; Buisson (104). Nature.mat_leaves : normales en boule, coeur plus sombre, vent. `meshes/generate_lods=false` pour verts.glb, sinon Godot enlève des feuilles.
 - Saccades de la v35 : la vraie Bête (yeux, barre de vie, lampe) est montrée derrière le noir au départ (Bete.vitrine), et toutes les lettres des messages sont préparées (Player.vitrine_lettres). À confirmer sur le PC : à-coup de 32 ms juste après son arrivée en v35.
 - Testé dans le cloud : niveaux 1, 3, 4, 5, 6 et le combat du niveau 7 (45 s), sans erreur de script ; images vérifiées. Pas testé sur le PC ni au casque. À surveiller : ruines sur Quest seul (feuillage découpé, plus coûteux que les boules).
+
+## v37 (2026-12-25) : le Gardien et le Patient zéro refaits dans Blender (« C'est parti »)
+
+- Avant, les deux boss étaient le zombie de base agrandi 3 fois. Ils ont maintenant leur propre corps, leurs os et leurs images (2048), un seul maillage et une seule matière chacun.
+- Le Gardien (outils/blender/gardien.py, assets/modeles/gardien/) : geôlier bossu de 5,2 m, cage de fer rivée sur la tête, oeil unique, masse de fer à la place de la main droite, ventre ouvert, chaînes, clés, têtes coupées à la ceinture.
+- Le Patient zéro (outils/blender/patient.py, assets/modeles/patient/) : cobaye étiré, crâne scié sur un cerveau qui luit, mâchoire fendue, deux bras de trop dans le dos, scalpels au bout des doigts, camisole déchirée, bonbonnes de sérum reliées au crâne.
+- outils/blender/geant.py : squelette, poids, pustule et export, communs aux deux.
+- scripts/enemies/boss.gd : même combat, mêmes points de vie, mêmes durées de geste. Animation en code (_pose) : marche et course calées sur la vitesse, coup (le Patient alterne les bras), crachat, blessure, mort (à genoux puis face contre terre). Une pustule crevée laisse voir une plaie. Phase 2 : l'oeil ou le cerveau bat et une petite lampe sans ombre éclaire le visage. Le tronc a sa propre zone de tir (Tronc) : les balles ricochent là où on voit le corps.
+- donjon_plan.gd : champ "boss_modele" (gardien ou patient) à la place des couleurs boss_peau / boss_lueur / boss_rage.
+
+- Testé dans le cloud : les deux combats jusqu'à la mort du boss et au niveau suivant, sans erreur de script ; images vérifiées. Pas testé sur le PC ni au casque.

@@ -29,7 +29,7 @@ class_name DonjonPlan
 ##   ciel     couleur du ciel et de la brume (dehors)
 ##   asile    (facultatif) true : faïence, damier, néons froids (voir asile.gd)
 ##   labo     (facultatif) true : béton, dalles techniques, acier (voir labo.gd)
-##   boss_nom, boss_peau, boss_lueur, boss_rage : le boss de ce niveau (boss.gd)
+##   boss_nom, boss_modele : le boss de ce niveau (Boss.MODELES)
 ##   lumiere  (facultatif) couleur des lampes ; pannes : part des lampes qui clignotent
 ##   fin      (facultatif) message quand on quitte le niveau par la sortie
 ##   monstres proportions des sortes de monstres (voir Zombie.KINDS) :
@@ -308,9 +308,7 @@ static func niveaux() -> Array:
 			"coureurs": 0.35,
 			"monstres": {"zombie": 0.35, "cadavre": 0.15, "cracheur": 0.2, "colosse": 0.15, "chien": 0.15},
 			"boss_nom": "Le Patient zéro",
-			"boss_peau": Color(0.42, 0.52, 0.4),
-			"boss_lueur": Color(0.02, 0.12, 0.03),
-			"boss_rage": Color(0.06, 0.4, 0.08),
+			"boss_modele": "patient",
 			"depart": Vector3(0, 0, -1.5),
 			"zones": {
 				"A": {"nom": "Escalier de service", "r": [-3, -6, 3, 0], "h": 3.5, "style": "salle", "deco": "", "zombies": 0},
