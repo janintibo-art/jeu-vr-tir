@@ -49,7 +49,10 @@ const KINDS := {
 	"colosse": {"taille": 1.4, "pv": 14, "tete": 4, "coup": 25, "portee": 1.75, "vitesse": [0.8, 1.05], "course": false, "recul": 0.2, "teinte": Color(0.72, 0.5, 0.45)},
 	# Chien zombie : petit, très rapide, bondit pour mordre. Corps fait en code (chien.gd).
 	"chien": {"taille": 1.0, "pv": 2, "tete": 2, "tete_h": 0.75, "coup": 7, "portee": 1.0, "vitesse": [3.8, 4.6], "course": false, "recul": 0.7, "teinte": Color(1, 1, 1)},
+	# Rampant : coupé à la taille, il se traîne sur les bras. Bas, dur à voir (rampant.gd).
+	"rampant": {"taille": 1.0, "pv": 3, "tete": 3, "tete_h": 0.4, "coup": 9, "portee": 1.15, "vitesse": [1.15, 1.7], "course": false, "recul": 0.5, "teinte": Color(1, 1, 1)},
 }
+const CRAWL_WAKE := 6.5        # le rampant, à plat ventre, attend qu'on soit à 6,5 m
 const LEAP_DIST := 3.2         # le chien bondit quand il est à moins de 3,2 m
 const LEAP_SPEED := 7.5
 const LEAP_TIME := 0.32
@@ -101,6 +104,7 @@ var _stuck_t := 0.0        # temps passé à pousser contre un obstacle
 var _side_t := 0.0         # > 0 : il contourne l'obstacle par le côté
 var _side := 1.0
 var _dog: ChienCorps       # corps de chien (créé la première fois qu'il sert)
+var _crawler: RampantCorps # corps de rampant (créé la première fois qu'il sert)
 var _leap_t := 0.0         # > 0 : le chien est en plein bond
 var _leap_dir := Vector3.ZERO
 
@@ -336,9 +340,27 @@ func _apply_kind(k: String) -> void:
 	cap.radius = 0.3 * t
 	cap.height = 1.8 * t
 	_shape.position = Vector3(0, 0.9 * t, 0)
+	_shape.rotation = Vector3.ZERO
 	_leap_t = 0.0
 	var dog := k == "chien"
-	_model.visible = not dog
+	var crawl := k == "rampant"
+	_model.visible = not dog and not crawl
+	if _dog:
+		_dog.visible = false
+	if _crawler:
+		_crawler.visible = false
+	if crawl:
+		if _crawler == null:
+			_crawler = RampantCorps.new()
+			add_child(_crawler)
+		_crawler.visible = true
+		_crawler.reset()
+		# Capsule couchée le long du corps, de la tête à la taille.
+		cap.radius = 0.27
+		cap.height = 1.05
+		_shape.position = Vector3(0, 0.28, -0.1)
+		_shape.rotation.x = PI * 0.5
+		return
 	if dog:
 		if _dog == null:
 			_dog = ChienCorps.new()
@@ -350,8 +372,6 @@ func _apply_kind(k: String) -> void:
 		cap.height = 1.05
 		_shape.position = Vector3(0, 0.55, 0)
 		return
-	if _dog:
-		_dog.visible = false
 	if not _kind_mats.has(k):
 		var base: Material = _meshes[0].material_override if not _meshes.is_empty() else null
 		if k == "zombie" or not (base is StandardMaterial3D):
@@ -380,7 +400,7 @@ func think() -> void:
 		if _fake:
 			if _dist < 3.2 and guide.call("can_see", global_position, tp, 3.2):
 				wake()
-		elif guide.call("can_see", global_position, tp, 10.0):
+		elif guide.call("can_see", global_position, tp, CRAWL_WAKE if kind == "rampant" else 10.0):
 			wake()
 		return
 	if kind == "cracheur":
@@ -464,6 +484,8 @@ func _physics_process(delta: float) -> void:
 				Sons.play(&"grogne", global_position + Vector3(0, 1.6, 0), -2.0, 0.15)
 
 	var move := _dir * speed
+	if kind == "rampant":
+		move *= _crawler.surge()
 	if _busy_t > 0.0 and kind != "chien":
 		move *= 0.15   # il ralentit pendant qu'il frappe ou encaisse
 	if _rising_t > 0.0:
@@ -542,6 +564,8 @@ func _physics_process(delta: float) -> void:
 func aim_point() -> Vector3:
 	if kind == "chien":
 		return global_position + Vector3(0, 0.85, 0) - global_basis.z * 0.6
+	if kind == "rampant":
+		return global_position + Vector3(0, 0.38, 0) - global_basis.z * 0.3
 	return global_position + Vector3(0, 1.3 * float(_k["taille"]) * (1.0 if not _fake else 0.2), 0)
 
 
@@ -584,6 +608,17 @@ func _animate(delta: float) -> void:
 		if _dist < VIEW_DIST:
 			_dog.animate(delta, Vector2(velocity.x, velocity.z).length())
 		return
+	if kind == "rampant":
+		_anim_acc += delta
+		if _dist > VIEW_DIST or not visible:
+			return
+		if _dist > NEAR_ANIM:
+			_anim_skip = (_anim_skip + 1) % 3
+			if _anim_skip != 0:
+				return
+		_crawler.animate(minf(_anim_acc, 0.1), Vector2(velocity.x, velocity.z).length())
+		_anim_acc = 0.0
+		return
 	if _anim == null or _frozen_pose:
 		return
 	_anim_acc += delta
@@ -601,6 +636,8 @@ func _animate(delta: float) -> void:
 func _play(short: String, speed_scale: float) -> float:
 	if kind == "chien":
 		return _dog.play(short)
+	if kind == "rampant":
+		return _crawler.play(short)
 	if _anim == null or not _names.has(short):
 		return 0.5
 	var full: String = _names[short]
@@ -610,7 +647,7 @@ func _play(short: String, speed_scale: float) -> float:
 
 
 func _current() -> String:
-	if _anim == null or kind == "chien":
+	if _anim == null or kind == "chien" or kind == "rampant":
 		return ""
 	var c := String(_anim.current_animation)
 	c = c.get_slice("/", c.get_slice_count("/") - 1)
@@ -625,6 +662,8 @@ func hit(pos: Vector3, dir: Vector3, power: int = 1) -> void:
 	wake()
 	var head_h: float = _k.get("tete_h", HEAD_HEIGHT * float(_k["taille"]))
 	var headshot := pos.y - global_position.y > head_h
+	if kind == "rampant" and headshot:
+		headshot = (pos - global_position).dot(-global_basis.z) > 0.22   # sa tête est devant, pas en haut
 	hp -= (int(_k["tete"]) if headshot else 1) * power
 	_leap_t = 0.0
 	Gore.blood(pos, dir, headshot)
@@ -679,3 +718,4 @@ static func vitrine(v: Vitrine) -> void:
 	v.modele(m, 1.0 / maxf(_scale, 0.001) * 1.8)
 	var dog := ChienCorps.new()
 	v.modele(dog, 1.2)
+	v.modele(RampantCorps.new(), 0.6)

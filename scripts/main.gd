@@ -255,7 +255,7 @@ func _setup_environment() -> void:
 func _register_pools() -> void:
 	# Tout est créé d'avance, un peu à chaque image, avant d'en avoir besoin.
 	Pool.register(&"blood_small", func() -> Node: return Gore.make_blood(24, 3.5), 12)
-	Pool.register(&"blood_big", func() -> Node: return Gore.make_blood(90, 5.5), 6)
+	Pool.register(&"blood_big", func() -> Node: return Gore.make_blood(90, 5.5), 10)
 	Pool.register(&"dust", func() -> Node: return Gore.make_dust(), 10)
 	Pool.register(&"stain", func() -> Node: return Gore.make_stain(), Gore.MAX_STAINS)
 	Pool.register(&"splat", func() -> Node: return Gore.make_splat(), Gore.MAX_SPLATS)

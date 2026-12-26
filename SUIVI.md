@@ -220,7 +220,7 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 6. ✱ **Énigmes** (v9, à valider) : leviers, clés à porter dans la main, symboles à aligner,
    plaques de pression. Portes verrouillées tant que l'énigme n'est pas résolue.
    Saisie d'objets à la main en VR.
-7. ✱ **Monstres variés** (v10 : faux cadavre, cracheur, colosse ; v14 : chien zombie ; rampant à faire).
+7. ✓ **Monstres variés** (v10 : faux cadavre, cracheur, colosse ; v14 : chien zombie ; v38 : rampant).
    lent et résistant, cracheur à distance, faux cadavre qui se relève.
    Vrais modèles 3D animés, avec des versions simplifiées (LOD) au loin.
 8. ✱ **Boss final** (v11 : le Gardien) : arène dédiée, plusieurs phases, points faibles à viser.
@@ -609,3 +609,22 @@ But final (validé par Tibo le 2026-12-04) : **un vrai donjon** avec quelques
 - donjon_plan.gd : champ "boss_modele" (gardien ou patient) à la place des couleurs boss_peau / boss_lueur / boss_rage.
 
 - Testé dans le cloud : les deux combats jusqu'à la mort du boss et au niveau suivant, sans erreur de script ; images vérifiées. Pas testé sur le PC ni au casque.
+
+### 2026-12-26 — Le rampant (v38)
+- Nouveau monstre : un mort coupé à la taille, cheveux devant le visage, dos
+  ouvert sur les côtes, colonne et boyaux qui traînent. Fait dans Blender
+  (`outils/blender/rampant.py`, 7 615 triangles, 13 os, une matière).
+- `scripts/enemies/rampant.gd` : animé en code. Chaque main se plante au sol et
+  y reste pendant que le corps avance (calcul épaule-coude-main), l'allure va
+  par à-coups. À moins de 1,15 m il se dresse, griffe et mord.
+- Il dort à plat ventre, comme un cadavre, et ne se réveille qu'à 6,5 m (ou au
+  bruit). 3 PV, un tir dans la tête le tue, 9 PV par coup, 1,15 à 1,7 m/s.
+- Même réserve et même IA que les autres (`Zombie.KINDS`), montré par la
+  vitrine. À plat ventre et immobile, il ne coûte aucun calcul d'animation.
+- Répartition : niveaux 2 (15 %), 3 (15 %), 4 (10 %), 5 (25 %), 6 (20 %). Pas dans
+  le grand huit : il serait caché par le bord du wagon.
+- Réserve d'effets de sang « blood_big » passée de 6 à 10 (elle était vide à la
+  mort du Gardien, vu à l'essai de la v37 sur le PC).
+- Testé dans le cloud : niveaux 2 à 6 (40 à 50 s chacun), plus les niveaux 2
+  et 5 remplis de rampants, sans erreur de script ; images vérifiées. Pas testé
+  sur le PC ni au casque.
